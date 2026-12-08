@@ -68,12 +68,15 @@ Estilo: Python moderno e idiomático, con type hints y funciones simples antes q
 - **Listo cuando:** `uv run` ejecuta un "hola mundo" que carga el `.env` (si existe) sin llamar a la API
 
 ## [ ] Paso 2 · Capa de datos de clientes (~45 min)
-- [ ] Cargar `clientes.json` y buscar cliente por teléfono
-- [ ] Obtener saldos
-- [ ] Últimos N movimientos (5 por defecto, filtro de moneda opcional)
-- [ ] Formato de montos (`$254.300,50`, `USD 1.200,00`, saldo negativo)
-- [ ] Tests con pytest: Martín (negativo), Ana (sin movimientos), Lucía (ARS + USD)
+- [x] Cargar `clientes.json` y buscar cliente por teléfono
+- [x] Obtener saldos
+- [x] Últimos N movimientos (5 por defecto, filtro de moneda opcional)
+- [x] Formato de montos (`$254.300,50`, `USD 1.200,00`, saldo negativo)
+- [x] Tests con pytest: Martín (negativo), Ana (sin movimientos), Lucía (ARS + USD)
 - ❓ Representación de los datos (dicts, dataclasses o Pydantic)
+- ✅ Decidido: dataclasses `frozen` y montos `Decimal` (ver `DECISIONES.md` 1.18 y 1.20)
+- Implementado con el change `add-client-accounts` (grupos 1 a 4, un commit por grupo): `src/nimbo/clients.py` y `tests/test_clients.py`, 65 tests en verde, cada regla verificada con comprobación por mutación
+- Pendiente: archivar el change `add-client-accounts`
 
 ## [ ] Paso 3 · Retriever del FAQ (~45 min)
 - [ ] Interfaz `Retriever`

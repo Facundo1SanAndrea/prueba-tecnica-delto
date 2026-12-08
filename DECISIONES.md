@@ -120,8 +120,26 @@
 - **Cómo se detectó:** Claude Code leyó los datos reales al empezar el explore de `add-client-accounts`. El test de `config.py` no lo detectó porque solo comprobaba que `clientes.json` existiera, no que fuera un JSON válido. Los tamaños de archivo confirmaron el diagnóstico (por ejemplo `consigna.pdf` medía 1315 bytes, igual que `clientes.json`; el PDF real pesa 87473).
 - **Cómo se resolvió:** los cuatro `.md` del FAQ se reemplazaron con los originales; `data/clientes.json` y `consigna.pdf` se extrajeron con un script directamente del zip de Delto (en `Downloads`), leyendo solo esos dos archivos por nombre, para no depender de nombres con sufijo ni de copias a mano. Se comparó cada archivo del zip con el del repo byte a byte y se verificó: títulos del FAQ correctos, `clientes.json` con 3 clientes, `consigna.pdf` como PDF real de 2 páginas y `pytest` en verde (8 tests). La corrección se commitea encima del historial ya subido, sin reescribirlo.
 - **Causa probable:** Windows abrió el zip varias veces sin extraerlo y dejó copias con sufijos `(1)`, `(2)`, `(3)` en carpetas temporales; al copiar archivos de distintas aperturas se mezclaron los contenidos. Es una hipótesis, no está confirmada.
-- **Qué se agregó para que no se repita:** un test que comprueba que cada archivo del FAQ empieza con su título esperado y que `clientes.json` es un JSON válido.
+- **Qué se agregó para que no se repita:** un test (`tests/test_data_files.py`) que comprueba que cada archivo del FAQ empieza con su título esperado y que son exactamente los 4 archivos. Que `clientes.json` carga bien lo cubren los tests de `tests/test_clients.py`.
 - **Lección:** que los tests pasen no prueba que detecten el error; hay que verificar el contenido, no solo que el archivo exista.
+
+### 1.20 Capa de datos de clientes: decisiones de implementación (change `add-client-accounts`)
+Complementa la 1.18 con lo que se definió al implementar. Cada regla tiene un test que falla si se rompe; se comprobó rompiendo el código a propósito (comprobación por mutación).
+- **Teléfono:**
+  - Se normalizan **ambos lados**: lo que escribe el cliente y lo guardado en `clientes.json`. Por qué: si el JSON trajera `+54 9 11 …`, la búsqueda tiene que seguir funcionando; hoy los teléfonos guardados vienen limpios, así que un test arma un cliente con separadores para cubrir ese lado.
+  - Solo se quitan espacios, guiones y paréntesis; después se compara **exacto**. Sin `+` o inexistente da `None`, y un prefijo del número no coincide.
+  - Se implementó con una tabla de `str.translate` y no con una regex ni con `replace()` encadenados. Por qué: la lista de caracteres queda en un solo lugar (`_PHONE_SEPARATORS`) y se lee de un vistazo.
+- **Movimientos (`get_movements`):**
+  - Límite por defecto 5, rango de 1 a 20; fuera de rango, `ValueError` con el rango y el valor recibido. **Se valida primero**, así un pedido inválido falla aunque el cliente no tenga movimientos.
+  - El filtro de moneda no distingue mayúsculas y se aplica sobre la **moneda del movimiento, no de la cuenta**. Una moneda sin movimientos da lista vacía (también si el cliente tuviera una cuenta en esa moneda pero sin movimientos).
+  - Orden descendente por fecha, **estable**: los movimientos del mismo día mantienen el orden del archivo (el ordenamiento de Python es estable también con `reverse=True`).
+  - **El límite se aplica después del filtro.** Por qué: si se cortara antes, "mis movimientos en USD" podría dar vacío aunque haya movimientos en USD más viejos que los 5 últimos en ARS. Este caso lo señaló Claude (el asistente del chat) al revisar los tests, y se pidió a Claude Code agregar dos.
+- **Montos (`format_amount`):**
+  - Formato argentino armado a mano, sin `locale` ni Babel (ver 1.18).
+  - Se redondea a 2 decimales con `ROUND_HALF_UP`: en el empate se aleja del cero (`10.005` da `10,01` y `-10.005` da `-10,01`). Alternativa descartada: `ROUND_HALF_EVEN` (el redondeo por defecto de `Decimal`, "del banquero"). Elegí `ROUND_HALF_UP` porque es el redondeo que espera una persona (10,005 da 10,01); el de Python por defecto da 10,00 y sorprende a quien no lo conoce.
+  - `$` sin espacio para ARS; para el resto, el código en mayúsculas y un espacio (`USD 1.200,00`, `EUR 10,00`). El código se compara sin distinguir mayúsculas, igual que el filtro de movimientos.
+  - El cero va siempre sin signo, y **el signo se decide después de redondear**: `-0.001` sale `$0,00` y no `-$0,00`.
+- **Test de saldos por cliente:** se agregó `test_accounts_of_each_client` (las cuentas completas de Lucía, Martín y Ana) porque la revisión de cierre encontró que la spec tenía escenarios de saldos (negativo, ARS + USD) sin test sobre los datos cargados.
 
 ---
 
@@ -162,8 +180,13 @@
 ## 7. Pendientes
 - Cargar la hora de inicio en `PLAN.md` y las franjas de tiempo en este documento.
 - Definir la resolución de la contradicción de horarios.
-- Límite de movimientos fuera de rango: corregir en silencio o error claro (Paso 2).
-- Commitear la corrección de los archivos de la consigna junto con `tests/test_data_files.py`, y subirla.
-- Revisar los artefactos del change `add-client-accounts` (propuesta, specs, diseño y tareas) antes del commit.
+- ~~Límite de movimientos fuera de rango: corregir en silencio o error claro (Paso 2).~~ **Resuelto:** error claro (`ValueError`), para que el asistente no afirme mostrar más movimientos de los que recibió (ver 1.18).
+- ~~Commitear la corrección de los archivos de la consigna junto con `tests/test_data_files.py`, y subirla.~~ **Resuelto:** commiteado y subido en `566c54d`, junto con los artefactos del change.
+- ~~Revisar los artefactos del change `add-client-accounts` (propuesta, specs, diseño y tareas) antes del commit.~~ **Resuelto:** revisados y aprobados por el autor antes del commit `566c54d`.
 - Interfaz del `Retriever`: `Protocol` vs `ABC` (Paso 3).
 - Cómo mitigar sinónimos en el retriever (Paso 3).
+- **Para el change `add-assistant-agent`** (surgieron al cerrar `add-client-accounts`):
+  - (a) La capa de tools debe validar y convertir el tipo de `limit` antes de llamar a `get_movements`: hoy un string (`"5"`) da `TypeError` y `True` pasa la validación (en Python, `True` vale 1).
+  - (b) `format_amount` espera un `Decimal` que viene de los datos, nunca un número convertido o calculado por el LLM.
+  - (c) Espacios sobrantes del teléfono en el parseo de `/login`: no hace falta `.strip()`, porque la normalización del teléfono ya los borra, también los de los extremos. Solo quedarían tabulaciones y saltos de línea, que casi nunca llegan por `input()` ni por Telegram. Sin acción, salvo que aparezca un caso real.
+  - (d) Las tools nunca serializan el `Client` completo ni su DNI: arman las respuestas desde `Account` y `Movement`.

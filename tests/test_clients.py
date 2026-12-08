@@ -51,6 +51,30 @@ def test_zero_balance_is_also_a_decimal(clients: dict[str, Client]) -> None:
     assert balance == 0
 
 
+@pytest.mark.parametrize(
+    ("client_id", "expected"),
+    [
+        # Lucía: one account per currency, in the file order
+        ("c-001", [("caja_ahorro", "ARS", "254300.50"), ("caja_ahorro", "USD", "1200.00")]),
+        # Martín: negative balance
+        ("c-002", [("cuenta_corriente", "ARS", "-18500.00")]),
+        # Ana: zero balance, written as 0 in the JSON
+        ("c-003", [("caja_ahorro", "ARS", "0")]),
+    ],
+)
+def test_accounts_of_each_client(
+    clients: dict[str, Client], client_id: str, expected: list[tuple[str, str, str]]
+) -> None:
+    accounts = clients[client_id].accounts
+
+    # The whole tuple is compared: a missing, extra or reordered account fails.
+    assert accounts == tuple(Account(kind, currency, Decimal(b)) for kind, currency, b in expected)
+    # Equality alone would accept a float (254300.5 == Decimal("254300.50") is True),
+    # so also check the type and the exact text of each balance.
+    assert all(isinstance(account.balance, Decimal) for account in accounts)
+    assert [str(account.balance) for account in accounts] == [b for _, _, b in expected]
+
+
 def test_movement_amounts_are_decimals_and_dates_are_dates(clients: dict[str, Client]) -> None:
     movement = clients["c-001"].movements[0]
 

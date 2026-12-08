@@ -22,11 +22,11 @@
 
 - [x] 4.1 Implementar `format_amount(amount, currency)` (cuantiza a 2 decimales, separadores argentinos, `$` o `USD `, signo delante del símbolo, el cero sin signo); verificar con `uv run ruff check .`
 - [x] 4.2 Tests: `$254.300,50`; `USD 1.200,00`; `-$18.500,00`; `$0,00` para `0` y para `Decimal("-0.00")`; un monto chico sin miles (`-35.90` USD → `-USD 35,90`); redondeo de un tercer decimal. Verificar con `uv run pytest`
-- [ ] 4.3 Revisión del usuario y commit
+- [x] 4.3 Revisión del usuario y commit
 
 ## 5. Cierre
 
-- [ ] 5.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
+- [x] 5.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
 - [ ] 5.2 Actualizar `PLAN.md` (Paso 2) y `DECISIONES.md` con las decisiones de este change; verificar que coincidan con `design.md`
 
 ## Workflow follow-up
