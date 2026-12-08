@@ -1,0 +1,87 @@
+"""Client data: loads clientes.json into immutable, typed records (read-only)."""
+
+import datetime
+import json
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from nimbo.config import data_dir
+
+CLIENTS_FILENAME = "clientes.json"
+
+ACCOUNT_TYPE_LABELS = {
+    "caja_ahorro": "Caja de ahorro",
+    "cuenta_corriente": "Cuenta corriente",
+}
+
+
+@dataclass(frozen=True)
+class Account:
+    type: str
+    currency: str
+    balance: Decimal
+
+    @property
+    def label(self) -> str:
+        """Readable account type. Unknown types are humanized: plazo_fijo -> Plazo fijo."""
+        return ACCOUNT_TYPE_LABELS.get(self.type, self.type.replace("_", " ").capitalize())
+
+
+@dataclass(frozen=True)
+class Movement:
+    date: datetime.date
+    currency: str
+    description: str
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class Client:
+    id: str
+    name: str
+    document: str  # DNI: loaded, but Account and Movement never carry it
+    phone: str
+    accounts: tuple[Account, ...]
+    movements: tuple[Movement, ...]
+
+
+def load_clients(path: Path | None = None) -> list[Client]:
+    """Load every client from clientes.json, by default from the configured data folder."""
+    if path is None:
+        path = data_dir() / CLIENTS_FILENAME
+    with path.open(encoding="utf-8") as file:
+        # parse_float=Decimal builds amounts straight from the JSON text,
+        # so they never go through float (254300.50 stays exact).
+        raw_clients = json.load(file, parse_float=Decimal)
+    return [_parse_client(raw) for raw in raw_clients]
+
+
+def _parse_client(raw: dict[str, Any]) -> Client:
+    """Map one client from the JSON (Spanish keys) to a Client (English names)."""
+    return Client(
+        id=raw["id"],
+        name=raw["nombre"],
+        document=raw["documento"],
+        phone=raw["telefono"],
+        accounts=tuple(
+            Account(type=a["tipo"], currency=a["moneda"], balance=_to_decimal(a["saldo"]))
+            for a in raw["cuentas"]
+        ),
+        movements=tuple(
+            Movement(
+                date=datetime.date.fromisoformat(m["fecha"]),
+                currency=m["moneda"],
+                description=m["descripcion"],
+                amount=_to_decimal(m["monto"]),
+            )
+            for m in raw["movimientos"]
+        ),
+    )
+
+
+def _to_decimal(value: int | Decimal) -> Decimal:
+    # parse_float only applies to numbers with a decimal point: a balance
+    # written as 0 arrives as int. Converting through str keeps it exact.
+    return Decimal(str(value))

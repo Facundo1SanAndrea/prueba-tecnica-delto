@@ -93,6 +93,7 @@ Estilo: Python moderno e idiomático, con type hints y funciones simples antes q
 - [ ] Tools: `search_faq`, `get_balance`, `get_movements`, `escalate_to_human`
 - [ ] Loop de tool calling con el SDK de Anthropic
 - [ ] `client_id` tomado de la sesión, nunca elegido por el LLM
+- [ ] Las tools nunca serializan el `Client` entero (tiene el DNI): arman las respuestas desde `Account` y `Movement`. **Agregarlo como escenario en la spec de `add-assistant-agent` al proponerlo.**
 - [ ] Loop de chat en terminal con `/login +54911…` (historial en memoria por ahora)
 - ❓ Tono, qué hacer ante temas fuera del alcance, resolución de la contradicción de horarios
 - **Hito:** funciona de punta a punta
