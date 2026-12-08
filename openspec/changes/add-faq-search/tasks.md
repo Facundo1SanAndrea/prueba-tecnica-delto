@@ -4,7 +4,7 @@
 
 - [x] 1.1 En `src/nimbo/faq.py`, implementar la normalización compartida por la pregunta y las secciones: minúsculas, sin tildes (`unicodedata` NFD), tokens de letras y dígitos, lista corta y genérica de palabras vacías, y recorte de sufijos con reglas generales y largo mínimo de raíz; verificar con `uv run ruff check .`
 - [x] 1.2 Tests en `tests/test_faq.py`: mayúsculas y tildes no importan ("Pérdida" y "perdi" dan el mismo término); "0800-555-6462" conserva `0800`; una frase hecha solo de palabras vacías da cero términos; pares que deben coincidir (robaron/robo, perdí/pérdida, bloqueo/bloqueala, transferir/transferencias) y una palabra corta que no se recorta. Verificar con `uv run pytest` y con comprobación por mutación (sin quitar tildes, sin palabras vacías, sin recorte de sufijos), borrando `__pycache__` antes de cada corrida
-- [ ] 1.3 Revisión del usuario y commit
+- [x] 1.3 Revisión del usuario y commit
 
 ## 2. Carga y división del FAQ
 
