@@ -77,14 +77,13 @@ Estilo: Python moderno e idiomático, con type hints y funciones simples antes q
 - ✅ Decidido: dataclasses `frozen` y montos `Decimal` (ver `DECISIONES.md` 1.18 y 1.20)
 - Implementado con el change `add-client-accounts` (grupos 1 a 4, un commit por grupo): `src/nimbo/clients.py` y `tests/test_clients.py`, 65 tests en verde, cada regla verificada con comprobación por mutación
 
-## [ ] Paso 3 · Retriever del FAQ (~45 min)
+## [x] Paso 3 · Retriever del FAQ (~45 min)
 - [x] Interfaz `Retriever`
 - [x] Implementación por palabras clave sobre secciones de los `.md`
 - [x] Tests (p. ej. "robo de tarjeta" → sección de pérdida o robo)
 - ❓ Cómo dividir los documentos, cómo puntuar, cómo mitigar sinónimos
 - ✅ Decidido: secciones por título con el padre, normalización en código, términos distintos con título ×2, top 3 con umbral > 0 (ver `DECISIONES.md` 1.21 y 1.22)
 - Implementado con el change `add-faq-search` (grupos 1 a 5, un commit por grupo): `src/nimbo/faq.py`, `tests/test_faq.py`, `tests/test_retriever_contract.py` y `tests/fakes.py`; 161 tests en verde y 2 `xfail` estrictos (CVV y "pido un préstamo"), cada regla verificada con comprobación por mutación
-- Pendiente: archivar el change `add-faq-search`
 
 ## [ ] Paso 4 · Filtro de datos sensibles (~30 min)
 - [ ] Regex que detecta y enmascara tarjetas y códigos antes del LLM
