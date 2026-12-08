@@ -3,7 +3,7 @@
 > Documento vivo. Cada decisión lleva: qué se eligió, por qué, qué alternativas se evaluaron. Al final se convierte en la sección "cómo funciona y por qué" del README.
 > Los "por qué" resumen las razones discutidas al evaluar las opciones. **Revisalos y ajustalos con tus palabras**: en la charla tenés que poder defenderlos como propios.
 
-Última actualización: martes 8/12/2026, ~15:20
+Última actualización: martes 8/12/2026, ~16:50
 
 ---
 
@@ -34,7 +34,7 @@
 - **Alternativas descartadas:**
   - *Todo el FAQ en el system prompt:* funciona perfecto hoy, pero no escala (cuesta en cada mensaje y no entra con cientos de documentos).
   - *RAG con embeddings ya implementado:* Anthropic no tiene API de embeddings, así que implicaría otro proveedor (y otra key para el evaluador) o PyTorch con cientos de MB, todo por 4 documentos.
-- **Riesgo conocido:** la búsqueda por palabras clave falla con sinónimos ("me afanaron la tarjeta" vs "robo"). Se mitiga con la descripción de la tool y los términos que use el modelo (a definir en el Paso 3).
+- **Riesgo conocido:** la búsqueda por palabras clave falla con sinónimos ("me afanaron la tarjeta" vs "robo"). Se mitiga con la descripción de la tool y los términos que use el modelo (definido en la 1.21).
 
 ### 1.6 Historial de conversación: SQLite, después de un primer cambio en memoria
 - **Por qué:** SQLite sobrevive a reinicios y habilita métricas a futuro. Primero el agente funciona con la conversación en memoria (lo que necesita el loop de tool calling) y el historial persistente se agrega como un cambio aislado.
@@ -141,10 +141,17 @@ Complementa la 1.18 con lo que se definió al implementar. Cada regla tiene un t
   - El cero va siempre sin signo, y **el signo se decide después de redondear**: `-0.001` sale `$0,00` y no `-$0,00`.
 - **Test de saldos por cliente:** se agregó `test_accounts_of_each_client` (las cuentas completas de Lucía, Martín y Ana) porque la revisión de cierre encontró que la spec tenía escenarios de saldos (negativo, ARS + USD) sin test sobre los datos cargados.
 
+### 1.21 Decisiones previas al Paso 3 (FAQ)
+- **Interfaz del `Retriever`: `typing.Protocol`.** Por qué: el único sentido de la interfaz es poder cambiar la implementación (palabras clave hoy, embeddings después) y probar con falsos de pocas líneas; con `Protocol` sirve cualquier clase que tenga el método `search`, sin heredar de nada. Alternativa descartada: `ABC` (da error al crear el objeto si falta un método, pero obliga a heredar y es más ceremonia para una sola implementación). Costo asumido: el proyecto no tiene verificador de tipos, así que nada obliga a cumplir el contrato en ejecución; la garantía es un test de contrato que corre lo mismo contra cada implementación.
+- **Sinónimos: normalización en código más reformulación por el LLM.** Por qué: la normalización (minúsculas, sin tildes, recorte simple de sufijos) es determinista y no agrega dependencias; la reformulación aprovecha que `search_faq` la llama el LLM: la descripción de la tool le pide usar el vocabulario del banco y reintentar con otras palabras si no hay resultados. Se verifica con una lista de preguntas parafraseadas en los tests. Alternativas descartadas: diccionario manual de sinónimos (con 4 documentos se arma a medida de las preguntas conocidas y disimula la debilidad; se retoma solo si los tests muestran fallas que lo justifiquen) y embeddings (fuera de alcance, ver 1.5). Costo asumido: la reformulación depende del prompt, no es determinista y puede costar una llamada más.
+- **Horario del 0800: se resuelve por contexto.** Si el cliente pregunta por pérdida o robo de tarjeta, se usa el horario de `tarjetas.md` (8 a 20 h); para atención general, el de `atencion.md` (9 a 18 h). Por qué: es una lectura razonable (una línea de emergencia con horario extendido) y da respuestas limpias. **Es un supuesto no confirmado:** el asistente da por cierto algo que el material no aclara, y por eso va en el README junto con lo que haría un banco real (pedirle a quien mantiene el contenido que lo corrija en la fuente). Alternativas descartadas: ser transparente (informar ambos datos y avisar que difieren, más honesto pero con una respuesta menos prolija) y usar una sola fuente (`atencion.md`; podría decirle a un cliente que no atienden cuando sí). En pérdida o robo, el asistente ofrece primero bloquear desde la app, que no tiene horario en el FAQ, así que el horario telefónico pesa menos.
+  - **Consecuencia para el Paso 3:** el retriever corta el FAQ por secciones, para que "Pérdida o robo" quede como bloque propio con su título y no pierda contexto.
+  - **Queda sin resolver:** qué responde si preguntan el horario del 0800 sin decir el tema. Se define en `add-assistant-agent`, porque depende del prompt.
+
 ---
 
 ## 2. Supuestos tomados
-- `atencion.md` y `tarjetas.md` se contradicen en el horario del 0800-555-6462 (9 a 18 h vs 8 a 20 h para pérdida o robo). **Pendiente de definir cuál se usa y cómo se explica en el README** (se resuelve en el change del agente).
+- `atencion.md` y `tarjetas.md` se contradicen en el horario del 0800-555-6462 (9 a 18 h vs 8 a 20 h para pérdida o robo). **Se resuelve por contexto** (pérdida o robo: 8 a 20 h; atención general: 9 a 18 h), decisión 1.21. Es un supuesto no confirmado y va al README. Falta definir qué responde si preguntan el horario sin contexto (change del agente).
 - Los teléfonos de `clientes.json` son los únicos válidos para `/login`.
 - Montos con formato argentino: `$254.300,50` y `USD 1.200,00`.
 - Los datos de la consigna están en `data/` (ver 1.14).
@@ -179,14 +186,17 @@ Complementa la 1.18 con lo que se definió al implementar. Cada regla tiene un t
 
 ## 7. Pendientes
 - Cargar la hora de inicio en `PLAN.md` y las franjas de tiempo en este documento.
-- Definir la resolución de la contradicción de horarios.
+- ~~Definir la resolución de la contradicción de horarios.~~ **Resuelto en parte:** por contexto (ver 1.21). Falta el caso del horario preguntado sin contexto (`add-assistant-agent`).
 - ~~Límite de movimientos fuera de rango: corregir en silencio o error claro (Paso 2).~~ **Resuelto:** error claro (`ValueError`), para que el asistente no afirme mostrar más movimientos de los que recibió (ver 1.18).
 - ~~Commitear la corrección de los archivos de la consigna junto con `tests/test_data_files.py`, y subirla.~~ **Resuelto:** commiteado y subido en `566c54d`, junto con los artefactos del change.
 - ~~Revisar los artefactos del change `add-client-accounts` (propuesta, specs, diseño y tareas) antes del commit.~~ **Resuelto:** revisados y aprobados por el autor antes del commit `566c54d`.
-- Interfaz del `Retriever`: `Protocol` vs `ABC` (Paso 3).
-- Cómo mitigar sinónimos en el retriever (Paso 3).
+- ~~Interfaz del `Retriever`: `Protocol` vs `ABC` (Paso 3).~~ **Resuelto:** `Protocol` (ver 1.21).
+- ~~Cómo mitigar sinónimos en el retriever (Paso 3).~~ **Resuelto:** normalización más reformulación por el LLM (ver 1.21).
 - **Para el change `add-assistant-agent`** (surgieron al cerrar `add-client-accounts`):
   - (a) La capa de tools debe validar y convertir el tipo de `limit` antes de llamar a `get_movements`: hoy un string (`"5"`) da `TypeError` y `True` pasa la validación (en Python, `True` vale 1).
   - (b) `format_amount` espera un `Decimal` que viene de los datos, nunca un número convertido o calculado por el LLM.
   - (c) Espacios sobrantes del teléfono en el parseo de `/login`: no hace falta `.strip()`, porque la normalización del teléfono ya los borra, también los de los extremos. Solo quedarían tabulaciones y saltos de línea, que casi nunca llegan por `input()` ni por Telegram. Sin acción, salvo que aparezca un caso real.
   - (d) Las tools nunca serializan el `Client` completo ni su DNI: arman las respuestas desde `Account` y `Movement`.
+- **Para el change `add-assistant-agent`** (surgieron en el explore de `add-faq-search`):
+  - (e) Definir el mensaje que devuelve `search_faq` cuando el retriever no encuentra nada (`[]`): que el LLM diga que no tiene esa información, reintente con otras palabras y ofrezca derivar.
+  - (f) Instruir al LLM para que responda solo si las secciones devueltas tratan lo que se preguntó: con top 3 y puntaje > 0 puede llegar una sección que comparte palabras pero no responde la pregunta.
