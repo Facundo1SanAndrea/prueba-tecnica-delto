@@ -425,3 +425,97 @@ def test_the_default_retriever_searches_the_real_faq(monkeypatch: pytest.MonkeyP
 
     assert (first.source, first.title) == ("tarjetas.md", "Tarjetas > Pérdida o robo")
     assert "de 8 a 20 hs" in first.text
+
+
+# --- Paraphrased questions on the real FAQ ---
+
+ATTENTION = "Atención al cliente"
+SECURITY = "Seguridad"
+CARDS = "Tarjetas"
+LOST_OR_STOLEN = "Tarjetas > Pérdida o robo"
+TRANSFERS = "Transferencias"
+
+
+@pytest.fixture
+def real_retriever(monkeypatch: pytest.MonkeyPatch) -> KeywordRetriever:
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    return KeywordRetriever()
+
+
+def _titles(results: list[FaqSection]) -> list[str]:
+    return [result.title for result in results]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_first"),
+    [
+        ("me robaron la tarjeta", LOST_OR_STOLEN),
+        ("perdí mi tarjeta, ¿qué hago?", LOST_OR_STOLEN),
+        ("¿cómo bloqueo la tarjeta?", LOST_OR_STOLEN),
+        ("¿cuánto sale el mantenimiento de la Oro?", CARDS),
+        ("¿cuál es el límite de la clásica?", CARDS),
+        ("¿cuánto puedo transferir por día?", TRANSFERS),
+        ("¿horario de las sucursales?", ATTENTION),
+        ("me pidieron la clave por WhatsApp", SECURITY),
+        pytest.param(
+            "¿me pueden pedir el CVV?",
+            SECURITY,
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason=(
+                    '"CVV" is not in the FAQ, which says "código de seguridad"; no general '
+                    "rule joins them, so the LLM is expected to rephrase the search"
+                ),
+            ),
+        ),
+    ],
+)
+def test_paraphrased_question_finds_the_obvious_section_first(
+    real_retriever: KeywordRetriever, question: str, expected_first: str
+) -> None:
+    results = real_retriever.search(question)
+
+    assert results
+    assert results[0].title == expected_first
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_in_top_two"),
+    [
+        # The 0800 schedule differs between these two sections: both must come up.
+        ("¿a qué hora atiende el 0800?", [ATTENTION, LOST_OR_STOLEN]),
+        ("quiero hacer un reclamo", [ATTENTION]),
+        ("mandé plata y no llegó", [TRANSFERS]),
+    ],
+)
+def test_ambiguous_question_finds_the_section_in_the_top_two(
+    real_retriever: KeywordRetriever, question: str, expected_in_top_two: list[str]
+) -> None:
+    top_two = _titles(real_retriever.search(question))[:2]
+
+    for title in expected_in_top_two:
+        assert title in top_two
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "¿qué tasa tiene el plazo fijo?",
+        pytest.param(
+            "¿cómo pido un préstamo?",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason=(
+                    '"pedir" is a generic verb, and with a score threshold above 0 one shared '
+                    'word returns "Seguridad" ("te los pide"); the agent must drop sections '
+                    "that do not address the question (pending item (f), add-assistant-agent)"
+                ),
+            ),
+        ),
+        "hola",
+    ],
+)
+def test_question_outside_the_faq_finds_nothing(
+    real_retriever: KeywordRetriever, question: str
+) -> None:
+    assert real_retriever.search(question) == []

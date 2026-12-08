@@ -25,8 +25,8 @@
 
 ## 5. Preguntas parafraseadas sobre el FAQ real
 
-- [ ] 5.1 Escribir en `tests/test_faq.py` la tabla de preguntas parafraseadas con su sección esperada: "primero" para "me robaron la tarjeta", "perdí mi tarjeta, ¿qué hago?", "¿cómo bloqueo la tarjeta?", "¿cuánto sale el mantenimiento de la Oro?", "¿cuál es el límite de la clásica?", "¿cuánto puedo transferir por día?", "¿horario de las sucursales?", "me pidieron la clave por WhatsApp", "¿me pueden pedir el CVV?"; "dentro de los 2 primeros" para "¿a qué hora atiende el 0800?" (atención y pérdida o robo), "quiero hacer un reclamo" y "mandé plata y no llegó"; y `[]` para "¿qué tasa tiene el plazo fijo?", "¿cómo pido un préstamo?" y "hola". Sin ningún `xfail` por adelantado
-- [ ] 5.2 Correr los tests y mostrarle al usuario qué falla y por qué. Con su OK, ajustar las reglas generales de normalización o marcar `pytest.mark.xfail(strict=True, reason=...)` solo lo que falle de verdad; verificar con `uv run pytest` que no quedan fallas sin explicar
+- [x] 5.1 Escribir en `tests/test_faq.py` la tabla de preguntas parafraseadas con su sección esperada: "primero" para "me robaron la tarjeta", "perdí mi tarjeta, ¿qué hago?", "¿cómo bloqueo la tarjeta?", "¿cuánto sale el mantenimiento de la Oro?", "¿cuál es el límite de la clásica?", "¿cuánto puedo transferir por día?", "¿horario de las sucursales?", "me pidieron la clave por WhatsApp", "¿me pueden pedir el CVV?"; "dentro de los 2 primeros" para "¿a qué hora atiende el 0800?" (atención y pérdida o robo), "quiero hacer un reclamo" y "mandé plata y no llegó"; y `[]` para "¿qué tasa tiene el plazo fijo?", "¿cómo pido un préstamo?" y "hola". Sin ningún `xfail` por adelantado
+- [x] 5.2 Correr los tests y mostrarle al usuario qué falla y por qué. Con su OK, ajustar las reglas generales de normalización o marcar `pytest.mark.xfail(strict=True, reason=...)` solo lo que falle de verdad; verificar con `uv run pytest` que no quedan fallas sin explicar
 - [ ] 5.3 Revisión del usuario y commit
 
 ## 6. Cierre
