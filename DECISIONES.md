@@ -148,6 +148,25 @@ Complementa la 1.18 con lo que se definió al implementar. Cada regla tiene un t
   - **Consecuencia para el Paso 3:** el retriever corta el FAQ por secciones, para que "Pérdida o robo" quede como bloque propio con su título y no pierda contexto.
   - **Queda sin resolver:** qué responde si preguntan el horario del 0800 sin decir el tema. Se define en `add-assistant-agent`, porque depende del prompt.
 
+### 1.22 Búsqueda en el FAQ: decisiones de implementación (change `add-faq-search`)
+Complementa la 1.5 y la 1.21 con lo que se definió al implementar. Cada regla tiene un test que falla si se rompe; se comprobó rompiendo el código a propósito (comprobación por mutación).
+- **División por título (`#` y `##`), con el título del padre.** Un archivo sin `##` es una sola sección; la subsección se titula "Tarjetas > Pérdida o robo". Por qué: "Pérdida o robo" queda como bloque propio (lo pide la regla del 0800) y "tarjeta" en el título cuenta para quien perdió la tarjeta. Las tablas quedan en markdown crudo (el LLM las lee bien). Una sección sin texto no se indexa, un archivo sin `# ` se titula con su nombre sin extensión y los `###` quedan dentro del texto. Alternativas descartadas: cortar por párrafo (rompe listas y tablas) y archivo entero (mezcla la pérdida o robo con la tabla de tarjetas).
+- **Normalización, la misma para la pregunta y para las secciones:** minúsculas, sin tildes, tokens de letras y dígitos, sin palabras vacías y con recorte de sufijos.
+  - **Palabras vacías de clase cerrada:** artículos, preposiciones, conjunciones, pronombres, posesivos, demostrativos, interrogativos y las formas comunes de ser, estar, haber, tener, hacer, poder y querer. Criterio: palabras que no dicen el tema de una pregunta; nunca se agrega una para que pase un caso puntual.
+  - **Recorte de sufijos con reglas generales del español**, el más largo primero, y solo si quedan al menos **3 letras de raíz** ("robo" da "rob", pero "oro" queda "oro"). Une robaron/robo, perdí/pérdida, transferir/transferencias. Puede unir mal palabras como llegó/llega o cuenta/cuento; se aceptó porque una regla escrita para una palabra sería peor.
+  - **Pronombres pegados al verbo: `la`, `lo`, `las`, `los`** ("bloqueala" da "bloquea"), solo si antes hay 4 letras o más terminadas en a, e, i o r (así "sala" y "malo" no se cortan). **`le` y `les` quedaron afuera:** "sucursales" perdía "les" y el singular "sucursal" no, y dejaban de coincidir (pasaba igual con mensuales y digitales).
+  - Alternativa descartada: un stemmer de librería (`nltk`): más preciso, pero agrega una dependencia y una caja negra difícil de defender.
+- **Puntaje por términos distintos, con el título ×2.** Cada término de la pregunta suma 2 si está en el título y 1 si está solo en el texto; uno que está en los dos cuenta 2, no 3, y la repetición en la sección no suma. Por qué: con secciones cortas, cuántas palabras de la pregunta aparecen es la señal que importa, y es fácil de explicar. Alternativas descartadas: contar apariciones (premia la repetición) y BM25 (con 5 secciones el IDF es muy grueso; queda como otra implementación posible, ver sección 6).
+- **Top 3 con umbral > 0**, `search(query, limit=3)` y `ValueError` si `limit < 1`, que se valida antes que nada. Por qué: el caso del 0800 necesita dos secciones (atención y pérdida o robo) y top 3 da margen; el LLM descarta lo que sobra. Sin coincidencias, lista vacía; el mensaje para el LLM es de la capa de tools.
+- **Empates por nombre de archivo (como texto) y por posición en el archivo**, con un ordenamiento estable sobre el índice ya ordenado. Por qué como texto: ordenar las rutas compara sin distinguir mayúsculas en Windows y distinguiéndolas en Linux, y el orden de desempate tiene que ser el mismo en cualquier sistema.
+- **Tipo interno `_IndexedSection` (opción B).** Al cargar no hay puntaje: el índice guarda secciones sin puntaje, con los términos del título y del texto calculados una sola vez, y se convierten en `FaqSection` con su puntaje al buscar. Así `FaqSection` es siempre un resultado. Alternativas descartadas: `score = 0` por defecto (no distingue "sin puntuar" de "no coincide"), `score: int | None` (obliga a contemplar `None`) y sacar el puntaje de `FaqSection` (cambiaba la spec).
+- **Lectura con `encoding="utf-8-sig"`:** UTF-8 explícito (en Windows el encoding por defecto puede no serlo) y además descarta un BOM inicial, que agregan PowerShell 5.1 y algunos editores; sin eso, `"\ufeff# Título"` no se reconoce como título. Los finales `\r\n` dan las mismas secciones que `\n`.
+- **`FileNotFoundError` al crear el buscador** si la carpeta del FAQ no existe o no tiene `.md`, con la ruta en el mensaje. Por qué: un FAQ que no cargó haría que el asistente conteste "no tengo esa información" a todo sin que nadie se entere.
+- **Contrato del `Retriever` con un `FakeRetriever`.** Los mismos tests corren contra `KeywordRetriever` y contra un falso mínimo (en `tests/fakes.py`, que también van a usar los tests del agente), y verifican solo lo que promete la interfaz: puntaje > 0, orden descendente, límite, lista vacía sin coincidencias y `ValueError`. Se comprobó rompiendo el falso a propósito.
+- **Preguntas parafraseadas sobre el FAQ real: pasan 13 de 15.** Las otras dos quedan con `xfail(strict=True)` y su motivo (si un día empiezan a pasar, el test avisa):
+  - "¿me pueden pedir el CVV?": "CVV" no aparece en el FAQ (dice "código de seguridad") y ninguna regla general los une; se espera que el LLM reformule la búsqueda.
+  - "¿cómo pido un préstamo?": "pedir" es un verbo genérico y, con umbral > 0, una sola palabra compartida devuelve Seguridad ("te los pide"); el agente tiene que descartar secciones que no tratan lo que se preguntó (pendiente (f)). **"pedir" no se agregó a las palabras vacías** porque es justamente el tema de `seguridad.md` (lo que el banco nunca te va a pedir).
+
 ---
 
 ## 2. Supuestos tomados
@@ -170,6 +189,7 @@ Complementa la 1.18 con lo que se definió al implementar. Cada regla tiene un t
 - Claude Code (en VS Code) escribe el código; el autor revisa cada cambio. Se usa OpenSpec para planificar cada capacidad.
 - **Los commits los hace el autor, no Claude Code:** Claude Code propone los `git add` y los mensajes, el autor los revisa y los ejecuta. Los commits del código llevan `Co-Authored-By` con el modelo que realmente se usó.
 - **Commits separados por tema:** primero documentación y configuración de OpenSpec, después cada paso.
+- **Modelo en el trailer de los commits:** los commits con trailer hasta `eef6b33` (grupo 4 de `add-faq-search`) dicen "Claude Sonnet 5.5", pero Claude Code indicaba que corría con Opus 5.5. Desde el grupo 5 (`69d3d84`) se confirmó con `/model` y se usa "Claude Opus 5.5". Los commits anteriores no se reescribieron, para no forzar un push sobre el historial.
 
 ## 5. Tiempo dedicado
 - Lunes 7/12: [franja] — análisis de la consigna y planificación.
@@ -179,6 +199,7 @@ Complementa la 1.18 con lo que se definió al implementar. Cada regla tiene un t
 ## 6. Ideas para "qué le faltaría a un banco real" (a evaluar; todavía no decididas)
 - Autenticación real del cliente (no alcanza con el teléfono).
 - Retriever con embeddings o búsqueda híbrida y citas de fuente.
+- BM25 o embeddings como otra implementación del `Retriever`: el agente no cambia, y el test de contrato verifica que la nueva implementación cumple lo mismo que la actual.
 - Auditoría, cifrado, rate limiting y monitoreo.
 - Defensas más fuertes contra prompt injection.
 - Derivación real a agentes humanos.

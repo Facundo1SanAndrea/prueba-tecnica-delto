@@ -182,7 +182,7 @@ def test_windows_line_endings_give_the_same_sections(tmp_path: Path) -> None:
 
 
 def test_a_leading_bom_gives_the_same_sections(tmp_path: Path) -> None:
-    # Without dropping the BOM, "﻿# Tarjetas" is not a heading.
+    # Without dropping the BOM, "\ufeff# Tarjetas" is not a heading.
     (tmp_path / "tarjetas.md").write_bytes(codecs.BOM_UTF8 + SAMPLE_MARKDOWN.encode("utf-8"))
 
     assert _indexed(tmp_path) == SAMPLE_SECTIONS

@@ -124,7 +124,7 @@ def read_faq_files(faq_dir: Path | None = None) -> list[tuple[str, str]]:
     # Explicit UTF-8: on Windows the default encoding may not be, and the
     # accents would come out wrong. "utf-8-sig" also drops a leading BOM
     # (PowerShell 5.1 and some Windows editors add one); without that,
-    # "﻿# Title" would not be read as a heading. read_text turns \r\n
+    # "\ufeff# Title" would not be read as a heading. read_text turns \r\n
     # line endings into \n.
     return [(path.name, path.read_text(encoding="utf-8-sig")) for path in paths]
 

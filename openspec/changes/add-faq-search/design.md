@@ -68,7 +68,7 @@ Se aplica **la misma función** a la pregunta y a cada sección (título y texto
 
 ### 7. Lectura de archivos y errores
 - Los `.md` se leen con **`encoding="utf-8"` explícito**: en Windows el encoding por defecto puede no ser UTF-8 y rompería las tildes.
-- En concreto se usa **`"utf-8-sig"`**, que es UTF-8 y además descarta un BOM inicial: PowerShell 5.1 y algunos editores de Windows lo agregan, y sin esto `"﻿# Título"` no se reconoce como título. Los finales de línea `\r\n` se leen igual que `\n`.
+- En concreto se usa **`"utf-8-sig"`**, que es UTF-8 y además descarta un BOM inicial: PowerShell 5.1 y algunos editores de Windows lo agregan, y sin esto `"\ufeff# Título"` no se reconoce como título. Los finales de línea `\r\n` se leen igual que `\n`.
 - Si la carpeta no existe o no tiene ningún `.md`, crear el buscador lanza **`FileNotFoundError` con la ruta en el mensaje**.
   - Pros: es la excepción estándar de "no está el archivo"; un solo tipo para los dos casos.
   - Alternativa: `ValueError` para la carpeta vacía. Contra: separa en dos tipos algo que para quien lo usa es lo mismo (no hay FAQ que leer).

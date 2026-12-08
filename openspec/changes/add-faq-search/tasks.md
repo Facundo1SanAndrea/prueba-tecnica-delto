@@ -16,23 +16,23 @@
 
 - [x] 3.1 Implementar la dataclass `frozen` `FaqSection(source, title, text, score)`, que se arma desde una `_IndexedSection` con su puntaje al buscar, el `Protocol` `Retriever` y `KeywordRetriever` que indexa una sola vez al crearse y busca con `search(query, limit=3)`: términos distintos, título ×2, solo puntaje > 0, orden estable por puntaje (empates por archivo y posición), `ValueError` si `limit < 1`; verificar con `uv run ruff check .`
 - [x] 3.2 Tests sobre un FAQ armado en `tmp_path`: el título pesa doble; un término repetido cuenta una vez (dos términos distintos le ganan a uno repetido); empate por orden de archivo y de posición; `limit` por defecto 3 y `limit=1`; `limit=0` y `limit=-1` dan `ValueError`; pregunta sin coincidencias, vacía o solo con palabras vacías dan `[]`; la normalización se aplica igual a la pregunta y a las secciones ("perdi" encuentra la sección "Pérdida o robo"). Verificar con `uv run pytest` y comprobación por mutación (sin peso de título, contar repeticiones, desempate distinto, cortar antes de ordenar)
-- [ ] 3.3 Revisión del usuario y commit
+- [x] 3.3 Revisión del usuario y commit
 
 ## 4. Contrato del Retriever y falso
 
 - [x] 4.1 Crear `tests/fakes.py` con un `FakeRetriever` mínimo que cumple el `Protocol` y `tests/test_retriever_contract.py` parametrizado contra `KeywordRetriever` y `FakeRetriever`: `ValueError` con `limit < 1`, nunca más de `limit`, resultados `FaqSection` con puntaje > 0 y en orden descendente, `[]` sin coincidencias y con pregunta vacía, al menos un resultado con una pregunta que coincide. Verificar con `uv run pytest` y rompiendo a propósito el falso (por ejemplo, ignorar `limit`) para ver que el contrato falla
-- [ ] 4.2 Revisión del usuario y commit
+- [x] 4.2 Revisión del usuario y commit
 
 ## 5. Preguntas parafraseadas sobre el FAQ real
 
 - [x] 5.1 Escribir en `tests/test_faq.py` la tabla de preguntas parafraseadas con su sección esperada: "primero" para "me robaron la tarjeta", "perdí mi tarjeta, ¿qué hago?", "¿cómo bloqueo la tarjeta?", "¿cuánto sale el mantenimiento de la Oro?", "¿cuál es el límite de la clásica?", "¿cuánto puedo transferir por día?", "¿horario de las sucursales?", "me pidieron la clave por WhatsApp", "¿me pueden pedir el CVV?"; "dentro de los 2 primeros" para "¿a qué hora atiende el 0800?" (atención y pérdida o robo), "quiero hacer un reclamo" y "mandé plata y no llegó"; y `[]` para "¿qué tasa tiene el plazo fijo?", "¿cómo pido un préstamo?" y "hola". Sin ningún `xfail` por adelantado
 - [x] 5.2 Correr los tests y mostrarle al usuario qué falla y por qué. Con su OK, ajustar las reglas generales de normalización o marcar `pytest.mark.xfail(strict=True, reason=...)` solo lo que falle de verdad; verificar con `uv run pytest` que no quedan fallas sin explicar
-- [ ] 5.3 Revisión del usuario y commit
+- [x] 5.3 Revisión del usuario y commit
 
 ## 6. Cierre
 
-- [ ] 6.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
-- [ ] 6.2 Actualizar `PLAN.md` (Paso 3) y `DECISIONES.md` (solo agregando) con las decisiones de este change; verificar que coincidan con `design.md`
+- [x] 6.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
+- [x] 6.2 Actualizar `PLAN.md` (Paso 3) y `DECISIONES.md` (solo agregando) con las decisiones de este change; verificar que coincidan con `design.md`
 
 ## Workflow follow-up
 
