@@ -20,7 +20,7 @@
 
 ## 4. Contrato del Retriever y falso
 
-- [ ] 4.1 Crear `tests/fakes.py` con un `FakeRetriever` mínimo que cumple el `Protocol` y `tests/test_retriever_contract.py` parametrizado contra `KeywordRetriever` y `FakeRetriever`: `ValueError` con `limit < 1`, nunca más de `limit`, resultados `FaqSection` con puntaje > 0 y en orden descendente, `[]` sin coincidencias y con pregunta vacía, al menos un resultado con una pregunta que coincide. Verificar con `uv run pytest` y rompiendo a propósito el falso (por ejemplo, ignorar `limit`) para ver que el contrato falla
+- [x] 4.1 Crear `tests/fakes.py` con un `FakeRetriever` mínimo que cumple el `Protocol` y `tests/test_retriever_contract.py` parametrizado contra `KeywordRetriever` y `FakeRetriever`: `ValueError` con `limit < 1`, nunca más de `limit`, resultados `FaqSection` con puntaje > 0 y en orden descendente, `[]` sin coincidencias y con pregunta vacía, al menos un resultado con una pregunta que coincide. Verificar con `uv run pytest` y rompiendo a propósito el falso (por ejemplo, ignorar `limit`) para ver que el contrato falla
 - [ ] 4.2 Revisión del usuario y commit
 
 ## 5. Preguntas parafraseadas sobre el FAQ real
