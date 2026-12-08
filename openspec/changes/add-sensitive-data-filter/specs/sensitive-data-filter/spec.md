@@ -18,7 +18,7 @@ El sistema SHALL recibir el texto que escribió el cliente y devolver el texto e
 - **THEN** el texto y el conjunto de tipos no cambian; en particular, `[CLAVE OCULTA]` después de "mi clave es" no se toma como una clave
 
 ### Requirement: Número de tarjeta
-El sistema SHALL enmascarar como tarjeta una secuencia de 13 a 19 dígitos que pase el algoritmo de Luhn, escrita con los dígitos pegados o en grupos de tarjeta separados por un espacio o un guion: 4-4-4-4 con un grupo final opcional de 1 a 3 dígitos, o 4-6-5. La secuencia no SHALL tener dígitos pegados antes ni después. Una secuencia precedida por "+" SHALL tomarse como teléfono y no enmascararse.
+El sistema SHALL enmascarar como tarjeta 13 a 19 dígitos que pasen Luhn, pegados o en grupos 4-4-4-4 (más un grupo final opcional de 1 a 3) o 4-6-5 separados por espacio o guion, sin dígitos pegados antes ni después. Precedidos por "+" SHALL tomarse como teléfono. Si un 4-4-4-4 con grupo final no pasa Luhn pero sus 16 primeros dígitos sí, SHALL enmascararse solo la tarjeta.
 
 #### Scenario: Tarjeta con espacios
 - **WHEN** el cliente escribe "mi tarjeta es 4111 1111 1111 1111"
@@ -35,6 +35,10 @@ El sistema SHALL enmascarar como tarjeta una secuencia de 13 a 19 dígitos que p
 #### Scenario: Tarjeta en grupos 4-6-5
 - **WHEN** el cliente escribe "3782 822463 10005"
 - **THEN** queda "[TARJETA OCULTA]"
+
+#### Scenario: Tarjeta seguida de un número corto
+- **WHEN** el cliente escribe "4111 1111 1111 1111 123" (los 19 dígitos no pasan Luhn, los 16 de la tarjeta sí)
+- **THEN** queda "[TARJETA OCULTA] 123"
 
 #### Scenario: Número que no pasa Luhn
 - **WHEN** el cliente escribe "4111 1111 1111 1112"

@@ -28,7 +28,7 @@
 - Alternativa descartada en 1.23: que el filtro devuelva la advertencia ya escrita (mezcla presentación con detección).
 
 ### 2. Tarjeta
-- **Elegida: G2 con bordes de dígitos y regla del "+".** Candidatos: 13 a 19 dígitos pegados, o grupos 4-4-4-4 (con un grupo final opcional de 1 a 3) o 4-6-5 separados por un espacio o un guion. Sin dígito pegado antes ni después, y sin "+" delante. Cada candidato se valida con Luhn sobre sus dígitos; si no pasa, queda como estaba.
+- **Elegida: G2 con bordes de dígitos y regla del "+".** Candidatos: 13 a 19 dígitos pegados, o grupos 4-4-4-4 (con un grupo final opcional de 1 a 3) o 4-6-5 separados por un espacio o un guion. Sin dígito pegado antes ni después, y sin "+" delante. Cada candidato se valida con Luhn sobre sus dígitos; si no pasa, queda como estaba. Excepción aprobada en la revisión del grupo 2: si un 4-4-4-4 con grupo final no pasa Luhn, se reintenta sin el grupo final, así "4111 1111 1111 1111 123" (tarjeta y un CVV sin palabra de contexto) queda "[TARJETA OCULTA] 123" en vez de dejar pasar la tarjeta.
   - Pros: calza con cómo se escribe una tarjeta; puntos, comas y barras (montos y fechas) nunca arman una; el CBU queda afuera por los bordes; el teléfono con "+" queda afuera aunque pase Luhn.
   - Contras: una tarjeta con agrupaciones raras ("4111 11111111 1111", o una de 14 dígitos en 4-6-4) se escapa; un teléfono pegado sin "+" que pase Luhn se enmascara (ver riesgos).
 - G1. Cualquier separador entre dígitos. Pros: atrapa todo. Contras: montos o fechas seguidos pueden sumar 13 dígitos o más.

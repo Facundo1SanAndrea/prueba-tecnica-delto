@@ -4,12 +4,12 @@
 
 - [x] 1.1 En `src/nimbo/sensitive.py`, crear `SensitiveKind(StrEnum)` (`CARD`, `CODE`, `PASSWORD`), la dataclass `frozen` `FilterResult(text, found: frozenset[SensitiveKind])`, la función privada `_passes_luhn(digits: str) -> bool` y `mask_sensitive(text)` que por ahora devuelve el texto sin cambios y `found` vacío; verificar con `uv run ruff check .`
 - [x] 1.2 Tests en `tests/test_sensitive.py`: Luhn acepta 4111111111111111, 5500000000000004 y 378282246310005, y rechaza 4111111111111112 y un dígito cambiado en el medio; "¿cuál es mi saldo?" vuelve igual con `found` vacío; `FilterResult` es inmutable. Verificar con `uv run pytest` y comprobación por mutación (no duplicar los dígitos alternos, duplicar los de la posición equivocada, no restar 9 cuando el doble pasa de 9), borrando `__pycache__` antes de cada corrida
-- [ ] 1.3 Revisión del usuario y commit
+- [x] 1.3 Revisión del usuario y commit
 
 ## 2. Tarjeta
 
-- [ ] 2.1 Implementar la regla de tarjeta: 13 a 19 dígitos pegados, o grupos 4-4-4-4 (con un grupo final opcional de 1 a 3) o 4-6-5 separados por espacio o guion; sin dígito pegado antes ni después y sin "+" delante; validada con Luhn; reemplazada por `[TARJETA OCULTA]` con el tipo `CARD`; verificar con `uv run ruff check .`
-- [ ] 2.2 Tests con los escenarios del requisito "Número de tarjeta": con espacios, con guiones, pegada, 4-6-5; no pasa Luhn; `+5491155550003` (pasa Luhn) y `+5491155550001` no se enmascaran; `5491155550003` pegado sí (riesgo documentado); CBU `2850590940090418135201` no; DNI, 0800, montos ("$254.300,50", "1200"), fecha y "la tarjeta terminada en 4417" no; más los teléfonos de `clientes.json`, que no se enmascaran. Verificar con `uv run pytest` y comprobación por mutación (sin Luhn, sin la regla del "+", sin bordes de dígitos, cualquier separador entre dígitos, largo mínimo 11 en vez de 13)
+- [x] 2.1 Implementar la regla de tarjeta: 13 a 19 dígitos pegados, o grupos 4-4-4-4 (con un grupo final opcional de 1 a 3) o 4-6-5 separados por espacio o guion; sin dígito pegado antes ni después y sin "+" delante; validada con Luhn; reemplazada por `[TARJETA OCULTA]` con el tipo `CARD`; verificar con `uv run ruff check .`
+- [x] 2.2 Tests con los escenarios del requisito "Número de tarjeta": con espacios, con guiones, pegada, 4-6-5; no pasa Luhn; `+5491155550003` (pasa Luhn) y `+5491155550001` no se enmascaran; `5491155550003` pegado sí (riesgo documentado); CBU `2850590940090418135201` no; DNI, 0800, montos ("$254.300,50", "1200"), fecha y "la tarjeta terminada en 4417" no; más los teléfonos de `clientes.json`, que no se enmascaran. Verificar con `uv run pytest` y comprobación por mutación (sin Luhn, sin la regla del "+", sin bordes de dígitos, cualquier separador entre dígitos, largo mínimo 11 en vez de 13)
 - [ ] 2.3 Revisión del usuario y commit
 
 ## 3. Clave
@@ -32,7 +32,7 @@
 ## 6. Cierre
 
 - [ ] 6.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
-- [ ] 6.2 Actualizar `PLAN.md` (Paso 4) y `DECISIONES.md` (solo agregando) con las decisiones de implementación de este change; verificar que coincidan con `design.md`
+- [ ] 6.2 Actualizar `PLAN.md` (Paso 4) y `DECISIONES.md` (solo agregando) con las decisiones de implementación de este change; verificar que coincidan con `design.md`. Incluir el hallazgo del grupo 2: `re.sub` no evalúa todas las ventanas de 13 a 19 dígitos de un número largo, sino que toma la más larga, y si Luhn falla sigue después de ella; sin bordes, solo se evalúan los primeros 19 y los últimos 19 dígitos. El CBU de la spec no detectaba la falta de bordes y hizo falta uno armado (`2850590940090418137000`) cuyos primeros y últimos 19 pasan Luhn
 
 ## Workflow follow-up
 

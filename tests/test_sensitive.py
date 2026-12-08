@@ -2,7 +2,9 @@ import dataclasses
 
 import pytest
 
-from nimbo.sensitive import FilterResult, _passes_luhn, mask_sensitive
+from nimbo.clients import load_clients
+from nimbo.config import DATA_DIR_ENV_VAR
+from nimbo.sensitive import FilterResult, SensitiveKind, _passes_luhn, mask_sensitive
 
 # --- Luhn ---
 
@@ -45,3 +47,79 @@ def test_filter_result_is_immutable() -> None:
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         result.text = "otro"  # type: ignore[misc]
+
+
+# --- Card number ---
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mi tarjeta es 4111 1111 1111 1111", "mi tarjeta es [TARJETA OCULTA]"),
+        ("4111-1111-1111-1111", "[TARJETA OCULTA]"),
+        ("4111111111111111", "[TARJETA OCULTA]"),
+        ("3782 822463 10005", "[TARJETA OCULTA]"),  # 4-6-5 (American Express)
+        ("4111111111002", "[TARJETA OCULTA]"),  # 13 digits together, the minimum
+        ("4111111111000000002", "[TARJETA OCULTA]"),  # 19 digits together, the maximum
+        ("4111 1111 1100 0000 002", "[TARJETA OCULTA]"),  # 4-4-4-4 plus a final group of 3
+        (
+            "tarjeta 4111 1111 1111 1111, vence en marzo",
+            "tarjeta [TARJETA OCULTA], vence en marzo",
+        ),
+        # A short number right after the card (a CVV with no context word): 19 digits fail
+        # Luhn, but the 16 of the card pass, so the card is masked and the rest is kept.
+        ("4111 1111 1111 1111 123", "[TARJETA OCULTA] 123"),
+        ("4111111111111111 y 5500000000000004", "[TARJETA OCULTA] y [TARJETA OCULTA]"),
+        # Documented residual risk: a phone written without "+" that passes Luhn
+        # cannot be told apart from a card.
+        ("5491155550003", "[TARJETA OCULTA]"),
+    ],
+)
+def test_card_numbers_are_masked(text: str, expected: str) -> None:
+    assert mask_sensitive(text) == FilterResult(
+        text=expected, found=frozenset({SensitiveKind.CARD})
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "4111 1111 1111 1112",  # does not pass Luhn
+        "mi teléfono es +5491155550003",  # 13 digits that pass Luhn, but with "+": a phone
+        "mi CBU es 2850590940090418135201",  # 22 digits; 5 of its 13-19 digit runs pass Luhn
+        # The search takes the longest run first and goes on after it, so only the first
+        # 19 digits and the last 19 are ever checked. These 22 digits were built so both
+        # pass Luhn: without the digit borders, part of them would be masked as a card.
+        "mi CBU es 2850590940090418137000",
+        "411111111109",  # 12 digits that pass Luhn: too short
+        "41111111110000000009",  # 20 digits that pass Luhn: too long
+        "mi DNI es 30123456",
+        "0800-555-6462",  # passes Luhn, but has 11 digits
+        "$254.300,50",
+        "1200",
+        "08/12/2026",
+        "la tarjeta terminada en 4417",
+    ],
+)
+def test_numbers_that_are_not_cards_are_kept(text: str) -> None:
+    assert mask_sensitive(text) == FilterResult(text=text, found=frozenset())
+
+
+@pytest.mark.parametrize("text", ["4111.1111.1111.1111", "4111/1111/1111/1111"])
+def test_known_limit_dots_and_slashes_are_not_card_separators(text: str) -> None:
+    """Known limit, not a guarantee: a card written with dots or slashes is NOT masked.
+
+    Only a space or a hyphen separate card groups (design decision), so amounts and
+    dates never form a card. The cost is this leak; the test pins it down so that
+    widening the separators is a deliberate change, not an accident.
+    """
+    assert mask_sensitive(text) == FilterResult(text=text, found=frozenset())
+
+
+def test_client_phones_are_not_masked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    phones = [client.phone for client in load_clients()]
+
+    assert phones  # the test must not pass with an empty list
+    for phone in phones:
+        assert mask_sensitive(f"mi teléfono es {phone}").text == f"mi teléfono es {phone}"

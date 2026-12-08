@@ -4,8 +4,29 @@ Pure function, no LLM and no channel: it returns the masked text and which kinds
 found. Writing the warning for the client is up to the agent or the channel.
 """
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
+
+CARD_MASK = "[TARJETA OCULTA]"
+
+# Card number candidates; the Luhn check is done afterwards, in _mask_card.
+# Inside a character class re.VERBOSE keeps spaces, so [ -] means "a space or a hyphen".
+_CARD = re.compile(
+    r"""
+    (?<![\d+])                       # left border: no digit right before, and no "+" (a phone)
+    (?:
+        \d{4}(?:[ -]\d{4}){3}        # 4-4-4-4, separated by a space or a hyphen
+        (?P<tail>[ -]\d{1,3})?       # optional final group of 1 to 3 (17 to 19 digits)
+      | \d{4}[ -]\d{6}[ -]\d{5}      # 4-6-5 (American Express)
+      | \d{13,19}                    # 13 to 19 digits written together
+    )
+    (?!\d)                           # right border: no digit right after
+    """,
+    re.VERBOSE,
+)
+
+_CARD_SEPARATORS = str.maketrans("", "", " -")
 
 
 class SensitiveKind(StrEnum):
@@ -21,8 +42,28 @@ class FilterResult:
 
 
 def mask_sensitive(text: str) -> FilterResult:
-    """Return the text with sensitive data masked and the kinds found (no rules yet)."""
-    return FilterResult(text=text, found=frozenset())
+    """Return the text with sensitive data masked and the kinds found."""
+    found: set[SensitiveKind] = set()
+    text = _CARD.sub(lambda match: _mask_card(match, found), text)
+    return FilterResult(text=text, found=frozenset(found))
+
+
+def _mask_card(match: re.Match[str], found: set[SensitiveKind]) -> str:
+    """Mask a card candidate if it passes Luhn; otherwise leave it as it was.
+
+    A 4-4-4-4 card followed by a short number ("4111 1111 1111 1111 123", a CVV with no
+    context word) matches as 19 digits and fails Luhn. In that case the 16 digits are checked
+    without the final group, so the card is not let through.
+    """
+    candidate = match.group()
+    if _passes_luhn(candidate.translate(_CARD_SEPARATORS)):
+        found.add(SensitiveKind.CARD)
+        return CARD_MASK
+    tail = match.group("tail")
+    if tail and _passes_luhn(candidate.removesuffix(tail).translate(_CARD_SEPARATORS)):
+        found.add(SensitiveKind.CARD)
+        return CARD_MASK + tail
+    return candidate
 
 
 def _passes_luhn(digits: str) -> bool:
