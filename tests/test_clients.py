@@ -10,7 +10,9 @@ from nimbo.clients import (
     ACCOUNT_TYPE_LABELS,
     Account,
     Client,
+    Movement,
     find_client_by_phone,
+    get_movements,
     load_clients,
 )
 from nimbo.config import DATA_DIR_ENV_VAR, PROJECT_ROOT
@@ -152,3 +154,125 @@ def test_stored_phone_is_normalized_too() -> None:
 )
 def test_phone_without_exact_match_returns_none(clients: dict[str, Client], phone: str) -> None:
     assert find_client_by_phone(clients.values(), phone) is None
+
+
+# --- Recent movements ---
+
+
+def _client_with_movements(days: list[int]) -> Client:
+    """A test client with one ARS movement per day of November 2026, in the given order."""
+    movements = tuple(
+        Movement(
+            date=datetime.date(2026, 11, day),
+            currency="ARS",
+            description=f"day {day}",
+            amount=Decimal("-100.00"),
+        )
+        for day in days
+    )
+    return Client(
+        id="t-001",
+        name="Cliente de Prueba",
+        document="11111111",
+        phone="+5491100000000",
+        accounts=(),
+        movements=movements,
+    )
+
+
+def _days(movements: list[Movement]) -> list[int]:
+    return [m.date.day for m in movements]
+
+
+UNORDERED_DAYS = [3, 7, 1, 6, 2, 5, 4]
+
+
+def test_default_is_the_five_most_recent_newest_first() -> None:
+    client = _client_with_movements(UNORDERED_DAYS)
+
+    assert _days(get_movements(client)) == [7, 6, 5, 4, 3]
+
+
+def test_limit_one_and_twenty_are_accepted() -> None:
+    client = _client_with_movements(UNORDERED_DAYS)
+
+    assert _days(get_movements(client, limit=1)) == [7]
+    assert _days(get_movements(client, limit=20)) == [7, 6, 5, 4, 3, 2, 1]
+
+
+def test_movements_on_the_same_date_keep_the_file_order() -> None:
+    same_day = datetime.date(2026, 11, 5)
+    # Descriptions in ascending order on purpose: any tie-break other than the
+    # file order (by description, by amount...) would swap these two.
+    first = Movement(same_day, "ARS", "A - first in the file", Decimal("-2.00"))
+    second = Movement(same_day, "ARS", "B - second in the file", Decimal("-1.00"))
+    newest = Movement(datetime.date(2026, 11, 9), "ARS", "newest", Decimal("-3.00"))
+    client = dataclasses.replace(_client_with_movements([]), movements=(first, second, newest))
+
+    assert get_movements(client) == [newest, first, second]
+
+
+def test_client_without_movements_gets_an_empty_list(clients: dict[str, Client]) -> None:
+    assert get_movements(clients["c-003"]) == []
+
+
+def test_filter_by_currency(clients: dict[str, Client]) -> None:
+    result = get_movements(clients["c-001"], currency="USD")
+
+    assert [(m.description, m.amount) for m in result] == [
+        ("Compra en el exterior", Decimal("-35.90"))
+    ]
+
+
+def test_currency_filter_ignores_case(clients: dict[str, Client]) -> None:
+    lucia = clients["c-001"]
+
+    assert get_movements(lucia, currency="usd") == get_movements(lucia, currency="USD")
+
+
+def test_currency_the_client_does_not_have_gives_an_empty_list(
+    clients: dict[str, Client],
+) -> None:
+    assert get_movements(clients["c-001"], currency="EUR") == []
+
+
+def _movement(day: int, currency: str) -> Movement:
+    return Movement(datetime.date(2026, 11, day), currency, f"{currency} day {day}", Decimal("-1"))
+
+
+def _client_with(*movements: Movement) -> Client:
+    return dataclasses.replace(_client_with_movements([]), movements=movements)
+
+
+def test_limit_is_applied_after_the_currency_filter() -> None:
+    # 6 recent ARS movements and one older USD movement, last in the file.
+    # Cutting to the default 5 before filtering would leave no USD at all.
+    old_usd = _movement(1, "USD")
+    client = _client_with(*(_movement(day, "ARS") for day in range(10, 16)), old_usd)
+
+    assert get_movements(client, currency="USD") == [old_usd]
+
+
+def test_limit_counts_only_movements_in_the_filtered_currency() -> None:
+    usd_5, usd_7, usd_3 = _movement(5, "USD"), _movement(7, "USD"), _movement(3, "USD")
+    # Two newer ARS movements first: they must not use up the limit.
+    client = _client_with(_movement(20, "ARS"), _movement(21, "ARS"), usd_5, usd_7, usd_3)
+
+    assert get_movements(client, limit=2, currency="USD") == [usd_7, usd_5]
+
+
+@pytest.mark.parametrize("limit", [0, 21, -1])
+@pytest.mark.parametrize("client_id", ["c-001", "c-003"])  # c-003 has no movements
+def test_limit_out_of_range_raises_a_clear_error(
+    clients: dict[str, Client], client_id: str, limit: int
+) -> None:
+    with pytest.raises(ValueError, match="between 1 and 20"):
+        get_movements(clients[client_id], limit=limit)
+
+
+def test_accounts_and_movements_never_carry_the_dni(clients: dict[str, Client]) -> None:
+    assert "document" not in {f.name for f in dataclasses.fields(Account)}
+    assert "document" not in {f.name for f in dataclasses.fields(Movement)}
+    for client in clients.values():
+        for item in [*client.accounts, *get_movements(client, limit=20)]:
+            assert client.document not in repr(item)

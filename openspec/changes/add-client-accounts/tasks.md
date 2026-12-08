@@ -14,9 +14,9 @@
 
 ## 3. Movimientos recientes
 
-- [ ] 3.1 Implementar `get_movements(client, limit=5, currency=None)`: valida `1 <= limit <= 20` (si no, `ValueError` con el rango), filtra por moneda sin distinguir mayúsculas y ordena por fecha descendente; verificar con `uv run ruff check .`
-- [ ] 3.2 Tests: Ana (c-003) → lista vacía; Lucía en USD → solo la compra en el exterior por -35.90; Lucía en EUR → lista vacía; `"usd"` en minúsculas equivale a `"USD"`; un cliente armado en el test con 7 movimientos desordenados → 5 por defecto, del más reciente al más viejo; `limit=20` funciona; `limit=0` y `limit=21` → `ValueError` que menciona 1 y 20 (también para un cliente sin movimientos); `Account` y `Movement` no tienen el DNI. Verificar con `uv run pytest`
-- [ ] 3.3 Revisión del usuario y commit
+- [x] 3.1 Implementar `get_movements(client, limit=5, currency=None)`: valida `1 <= limit <= 20` (si no, `ValueError` con el rango), filtra por moneda sin distinguir mayúsculas y ordena por fecha descendente; verificar con `uv run ruff check .`
+- [x] 3.2 Tests: Ana (c-003) → lista vacía; Lucía en USD → solo la compra en el exterior por -35.90; Lucía en EUR → lista vacía; `"usd"` en minúsculas equivale a `"USD"`; un cliente armado en el test con 7 movimientos desordenados → 5 por defecto, del más reciente al más viejo; `limit=20` funciona; `limit=0` y `limit=21` → `ValueError` que menciona 1 y 20 (también para un cliente sin movimientos); `Account` y `Movement` no tienen el DNI. Verificar con `uv run pytest`
+- [x] 3.3 Revisión del usuario y commit
 
 ## 4. Formato de montos
 

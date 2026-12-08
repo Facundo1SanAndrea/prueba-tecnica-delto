@@ -20,6 +20,9 @@ ACCOUNT_TYPE_LABELS = {
 # Characters ignored when comparing phones: spaces, dashes and parentheses.
 _PHONE_SEPARATORS = str.maketrans("", "", " -()")
 
+DEFAULT_MOVEMENTS_LIMIT = 5
+MAX_MOVEMENTS_LIMIT = 20
+
 
 @dataclass(frozen=True)
 class Account:
@@ -70,6 +73,27 @@ def find_client_by_phone(clients: Iterable[Client], phone: str) -> Client | None
     """
     wanted = _normalize_phone(phone)
     return next((c for c in clients if _normalize_phone(c.phone) == wanted), None)
+
+
+def get_movements(
+    client: Client, limit: int = DEFAULT_MOVEMENTS_LIMIT, currency: str | None = None
+) -> list[Movement]:
+    """Return the client's most recent movements first, optionally in one currency only.
+
+    Raises ValueError if limit is not between 1 and MAX_MOVEMENTS_LIMIT. The
+    limit is checked first, so an invalid request fails even for a client with
+    no movements. A currency the client has no movements in gives an empty list.
+    """
+    if not 1 <= limit <= MAX_MOVEMENTS_LIMIT:
+        raise ValueError(f"limit must be between 1 and {MAX_MOVEMENTS_LIMIT}, got {limit}")
+
+    movements = client.movements
+    if currency is not None:
+        movements = tuple(m for m in movements if m.currency.upper() == currency.upper())
+
+    # Sorted on every call instead of trusting the file order. Python's sort is
+    # stable (also with reverse=True): movements on the same date keep their order.
+    return sorted(movements, key=lambda m: m.date, reverse=True)[:limit]
 
 
 def _normalize_phone(phone: str) -> str:
