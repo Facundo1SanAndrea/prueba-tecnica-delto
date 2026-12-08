@@ -3,7 +3,7 @@
 > Documento vivo. Cada decisión lleva: qué se eligió, por qué, qué alternativas se evaluaron. Al final se convierte en la sección "cómo funciona y por qué" del README.
 > Los "por qué" resumen las razones discutidas al evaluar las opciones. **Revisalos y ajustalos con tus palabras**: en la charla tenés que poder defenderlos como propios.
 
-Última actualización: martes 8/12/2026, ~16:50
+Última actualización: martes 8/12/2026, ~19:30
 
 ---
 
@@ -167,6 +167,24 @@ Complementa la 1.5 y la 1.21 con lo que se definió al implementar. Cada regla t
   - "¿me pueden pedir el CVV?": "CVV" no aparece en el FAQ (dice "código de seguridad") y ninguna regla general los une; se espera que el LLM reformule la búsqueda.
   - "¿cómo pido un préstamo?": "pedir" es un verbo genérico y, con umbral > 0, una sola palabra compartida devuelve Seguridad ("te los pide"); el agente tiene que descartar secciones que no tratan lo que se preguntó (pendiente (f)). **"pedir" no se agregó a las palabras vacías** porque es justamente el tema de `seguridad.md` (lo que el banco nunca te va a pedir).
 
+### 1.23 Decisiones previas al Paso 4 (filtro de datos sensibles)
+**Por qué un filtro en código:** el dato sensible no debe llegar a la API del LLM, sin depender de que el modelo se porte bien. Coincide con `seguridad.md` ("nunca compartas el número completo de tu tarjeta en una conversación").
+- **Número de tarjeta: 13 a 19 dígitos (seguidos o con espacios o guiones entre grupos) que además pasen el algoritmo de Luhn.** Por qué: Luhn es el dígito verificador de las tarjetas, así que descarta la mayoría de los números largos que no lo son. Alternativa descartada: solo por largo, sin Luhn (enmascararía cualquier número largo, como un CBU o un número de gestión).
+- **CVV, token y códigos de SMS: solo con una palabra de contexto cerca** (cvv, código de seguridad, token, código, sms, clave…). Por qué: un código de pocos dígitos no se distingue de un monto o una cantidad si no se mira lo que lo rodea. Alternativa descartada: cualquier grupo de 3 a 6 dígitos (rompe montos, horarios y "mostrame 10 movimientos").
+- **Clave de home banking: con contexto** ("mi clave es X", "contraseña: X"), enmascarando lo que sigue. Por qué: una clave no tiene formato, así que solo se reconoce por lo que dice el cliente antes. Alternativa descartada: no detectarla (solo quedaría la advertencia del prompt).
+- **Al detectar: enmascarar, advertir al cliente y seguir;** el LLM recibe el mensaje con el dato oculto. Alternativa descartada: bloquear el mensaje entero (el cliente pierde su pregunta).
+- **El filtro es una función pura, sin LLM ni canal:** devuelve el texto enmascarado y qué tipos encontró; el texto de la advertencia lo arma el agente o el canal. Alternativa descartada: que el filtro devuelva la advertencia ya escrita (mezcla presentación con detección).
+- **Regla del historial:** nunca se guarda el texto original, solo el enmascarado (aplica al change `add-conversation-history`).
+- **Resoluciones del explore de `add-sensitive-data-filter`** (los puntos que habían quedado abiertos):
+  - **Formato de tarjeta: dígitos pegados, o grupos 4-4-4-4 (más 1 a 3) o 4-6-5 separados por espacio o guion; sin dígitos pegados antes ni después; una secuencia que empieza con "+" es un teléfono y no se evalúa.** Por qué: así se escribe una tarjeta; puntos, comas y barras (montos y fechas) nunca arman una. Los bordes de dígitos dejan afuera el CBU (22 dígitos): sin ellos, 5 de sus 49 ventanas de 13 a 19 dígitos pasan Luhn. La regla del "+" resuelve el teléfono, porque alrededor del 10% de los `+54911…` pasa Luhn (se prueba con uno que lo pasa). Riesgo residual documentado: un teléfono escrito sin "+" ni separadores que justo pase Luhn se enmascara. Alternativa descartada: cualquier separador entre dígitos (montos o fechas seguidos pueden sumar 13 dígitos).
+  - **Contexto de códigos: una palabra de contexto (cvv, cvc, codigo, token, sms, pin, clave, comparadas sin tildes ni mayúsculas) y, entre las 5 palabras siguientes y sin cruzar `. ? !`, un número de 3 a 8 dígitos con bordes.** Por qué: cubre "mi cvv es 123", "el código del sms es 482913" y "el cvv de mi tarjeta es 123" sin tocar un número de otra oración. Criterio, el mismo que para "código" a secas: enmascarar de más es barato y dejar pasar un dato no. Falso positivo aceptado y documentado con un test: "el pin lo cambié hace 120 días". Alternativas descartadas: ventana de 3 palabras (era la primera resolución; se cambió al revisar la propuesta porque dejaba pasar "el cvv de mi tarjeta es 123"); cualquier número en la misma oración ("clave? tengo 1500 pesos" enmascara el monto); el número pegado a la palabra (deja escapar frases comunes).
+  - **"Código" a secas dispara.** Por qué: es lo que dice la decisión 2 y el caso más común ("el código que me llegó es 482913"). Costo: "mi código de gestión es 12345" se enmascara; se evita con el formato del número de gestión (ver pendientes, `add-human-escalation`). Alternativa descartada: exigir un calificador como "de seguridad" o "del sms" (deja escapar el caso más común).
+  - **Clave: "clave", "contraseña" o "password", hasta 3 palabras en el medio (sin cruzar `. ? !`), un conector (`es`, `:` o `=`) y se enmascara la palabra siguiente, sin la puntuación final.** Por qué: el resto de la pregunta sobrevive ("mi clave es [CLAVE OCULTA] y no puedo entrar"), y las palabras en el medio cubren "mi clave de home banking es Nimbo2024", con el mismo criterio de enmascarar de más. Falsos positivos aceptados y documentados con tests: "mi clave es incorrecta" y "la clave de home banking es incorrecta". Alternativas descartadas: sin palabras en el medio (era la primera resolución; dejaba pasar "mi clave de home banking es Nimbo2024"); enmascarar hasta el fin de la oración (se come la pregunta); la palabra siguiente sin conector ("clave nueva", "clave bloqueada" se enmascaran); una lista de palabras que no son claves (más reglas para mantener).
+  - **Orden: tarjeta, contraseña, código.** Por qué: la regla de contraseña es más específica (exige conector), así que "mi clave es 1234" y "mi clave del token es 482913" son claves; "la clave del token 482913", sin conector, lo toma la regla de código. Todas las expresiones usan `re.IGNORECASE`, así "CVV", "Código" y "PASSWORD" también entran.
+  - **Máscara con etiqueta: `[TARJETA OCULTA]`, `[CÓDIGO OCULTO]`, `[CLAVE OCULTA]`.** Por qué: el LLM entiende qué pasó y puede explicárselo al cliente, y como no quedan dígitos, filtrar dos veces da lo mismo que una (test de idempotencia; la regla de clave no toma un `[CLAVE…]` como clave). Alternativas descartadas: dejar los últimos 4 dígitos (el asistente no los necesita y complica refiltrar); asteriscos sin etiqueta (el LLM no sabe qué dato era).
+  - **Resultado: `FilterResult(text, found: frozenset[SensitiveKind])`, dataclass inmutable, con `SensitiveKind` como `StrEnum` CARD / CODE / PASSWORD.** Por qué: explícito y tipado; el agente o el canal arma una advertencia por tipo. Alternativas descartadas: una tupla con strings sueltos; la lista de posiciones de cada hallazgo (nadie la usa).
+  - **`/login` lo procesa el canal antes del filtro:** el teléfono del comando nunca pasa por el filtro ni llega al LLM.
+
 ---
 
 ## 2. Supuestos tomados
@@ -193,7 +211,7 @@ Complementa la 1.5 y la 1.21 con lo que se definió al implementar. Cada regla t
 
 ## 5. Tiempo dedicado
 - Lunes 7/12: [franja] — análisis de la consigna y planificación.
-- Martes 8/12: desde las 14:15 (hora de inicio cargada en `PLAN.md`) — decisiones de diseño y setup.
+- Martes 8/12: 14:15 a ~19:20, Pasos 1 a 3 (setup, capa de datos y buscador del FAQ).
 - [Completar franjas reales y sumar el total al final.]
 
 ## 6. Ideas para "qué le faltaría a un banco real" (a evaluar; todavía no decididas)
@@ -221,3 +239,5 @@ Complementa la 1.5 y la 1.21 con lo que se definió al implementar. Cada regla t
 - **Para el change `add-assistant-agent`** (surgieron en el explore de `add-faq-search`):
   - (e) Definir el mensaje que devuelve `search_faq` cuando el retriever no encuentra nada (`[]`): que el LLM diga que no tiene esa información, reintente con otras palabras y ofrezca derivar.
   - (f) Instruir al LLM para que responda solo si las secciones devueltas tratan lo que se preguntó: con top 3 y puntaje > 0 puede llegar una sección que comparte palabras pero no responde la pregunta.
+- **Para el change `add-human-escalation`** (surgió en el explore de `add-sensitive-data-filter`):
+  - (g) El número de gestión no puede contener 3 a 8 dígitos seguidos (por ejemplo, `NIM-` con letras y dígitos), para que un cliente que lo cite junto a la palabra "código" no lo pierda enmascarado.
