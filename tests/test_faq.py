@@ -1,6 +1,11 @@
+import codecs
+import dataclasses
+from pathlib import Path
+
 import pytest
 
-from nimbo.faq import terms
+from nimbo.config import DATA_DIR_ENV_VAR
+from nimbo.faq import _index_faq, read_faq_files, split_sections, terms
 
 # --- Normalization ---
 
@@ -58,3 +63,199 @@ def test_short_words_ending_in_la_or_lo_are_not_read_as_verb_plus_pronoun(
 def test_different_words_stay_different() -> None:
     assert terms("robo") != terms("oro")
     assert terms("tarjeta") != terms("transferencia")
+
+
+# --- Loading and splitting the FAQ ---
+
+
+def _sections(files: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """(file name, title, text) of every section of the given files, in order."""
+    return [
+        (name, title, text)
+        for name, content in files
+        for title, text in split_sections(name, content)
+    ]
+
+
+@pytest.fixture
+def real_sections(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    return _sections(read_faq_files())
+
+
+def test_the_real_faq_has_five_sections(real_sections: list[tuple[str, str, str]]) -> None:
+    assert [(name, title) for name, title, _ in real_sections] == [
+        ("atencion.md", "Atención al cliente"),
+        ("seguridad.md", "Seguridad"),
+        ("tarjetas.md", "Tarjetas"),
+        ("tarjetas.md", "Tarjetas > Pérdida o robo"),
+        ("transferencias.md", "Transferencias"),
+    ]
+
+
+def test_a_document_without_subheadings_is_one_section(
+    real_sections: list[tuple[str, str, str]],
+) -> None:
+    attention = real_sections[0][2]
+
+    for fact in ["de 9 a 18 hs", "0800-555-6462", "Sucursales", "número de gestión"]:
+        assert fact in attention
+
+
+def test_the_subsection_is_cut_off_from_the_document(
+    real_sections: list[tuple[str, str, str]],
+) -> None:
+    cards, lost_or_stolen = real_sections[2][2], real_sections[3][2]
+
+    # The table stays as markdown, and the text does not repeat the heading.
+    assert "| Clásica | $3.200 | $800.000 |" in cards
+    assert not cards.startswith("#")
+    assert "Pérdida o robo" not in cards
+    assert "de 8 a 20 hs" not in cards
+    assert "de 8 a 20 hs" in lost_or_stolen
+    assert "Bloquear" in lost_or_stolen
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "# Horarios\n## Sucursales\nDe lunes a viernes de 10 a 15 hs.\n",
+        # The usual markdown layout: blank lines are not text either.
+        "# Horarios\n\n## Sucursales\n\nDe lunes a viernes de 10 a 15 hs.\n\n",
+    ],
+)
+def test_a_heading_without_text_gives_no_empty_section(markdown: str) -> None:
+    assert split_sections("horarios.md", markdown) == [
+        ("Horarios > Sucursales", "De lunes a viernes de 10 a 15 hs.")
+    ]
+
+
+def test_a_document_without_a_title_uses_the_file_name() -> None:
+    assert split_sections("horarios.md", "Abrimos de 9 a 18 hs.\n") == [
+        ("horarios", "Abrimos de 9 a 18 hs.")
+    ]
+
+
+def test_level_3_headings_stay_inside_the_text() -> None:
+    markdown = "# Tarjetas\n### Oro\nLímite de $2.500.000.\n"
+
+    assert split_sections("tarjetas.md", markdown) == [
+        ("Tarjetas", "### Oro\nLímite de $2.500.000.")
+    ]
+
+
+def test_files_are_read_as_utf8(tmp_path: Path) -> None:
+    content = "# Atención\n\nPérdida, año y número.\n"
+    (tmp_path / "atencion.md").write_bytes(content.encode("utf-8"))
+
+    assert read_faq_files(tmp_path) == [("atencion.md", content)]
+
+
+SAMPLE_MARKDOWN = (
+    "# Tarjetas\n\nLlega en 7 días.\nNo tiene costo.\n\n"
+    "## Pérdida o robo\n\nBloqueala desde la app.\n"
+)
+SAMPLE_SECTIONS = [
+    # Two lines on purpose: a stray \r inside the text would not be hidden by strip().
+    ("Tarjetas", "Llega en 7 días.\nNo tiene costo."),
+    ("Tarjetas > Pérdida o robo", "Bloqueala desde la app."),
+]
+
+
+def _indexed(faq_dir: Path) -> list[tuple[str, str]]:
+    return [(section.title, section.text) for section in _index_faq(faq_dir)]
+
+
+def test_windows_line_endings_give_the_same_sections(tmp_path: Path) -> None:
+    content = SAMPLE_MARKDOWN.replace("\n", "\r\n").encode("utf-8")
+    (tmp_path / "tarjetas.md").write_bytes(content)
+
+    assert split_sections("tarjetas.md", SAMPLE_MARKDOWN) == SAMPLE_SECTIONS  # with \n
+    assert _indexed(tmp_path) == SAMPLE_SECTIONS  # with \r\n
+
+
+def test_a_leading_bom_gives_the_same_sections(tmp_path: Path) -> None:
+    # Without dropping the BOM, "﻿# Tarjetas" is not a heading.
+    (tmp_path / "tarjetas.md").write_bytes(codecs.BOM_UTF8 + SAMPLE_MARKDOWN.encode("utf-8"))
+
+    assert _indexed(tmp_path) == SAMPLE_SECTIONS
+
+
+def test_files_are_ordered_by_name_as_text(tmp_path: Path) -> None:
+    # As text, uppercase goes before lowercase. A case-insensitive order
+    # (the one Windows uses for its folders) would give a.md first.
+    for name in ["a.md", "B.md"]:
+        (tmp_path / name).write_text(f"# {name}\n\ntext\n", encoding="utf-8")
+
+    assert [name for name, _ in read_faq_files(tmp_path)] == ["B.md", "a.md"]
+
+
+def test_data_dir_env_var_selects_another_faq(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "faq").mkdir()
+    (tmp_path / "faq" / "horarios.md").write_text("# Horarios\n\nDe 9 a 18.\n", encoding="utf-8")
+    monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
+
+    assert [name for name, _ in read_faq_files()] == ["horarios.md"]
+
+
+def test_a_missing_faq_folder_raises_a_clear_error(tmp_path: Path) -> None:
+    missing = tmp_path / "faq"
+
+    with pytest.raises(FileNotFoundError, match="not found") as error:
+        read_faq_files(missing)
+    assert str(missing) in str(error.value)
+
+
+@pytest.mark.parametrize("other_files", [[], ["notas.txt"]])
+def test_a_faq_folder_without_md_files_raises_a_clear_error(
+    tmp_path: Path, other_files: list[str]
+) -> None:
+    for name in other_files:
+        (tmp_path / name).write_text("not an FAQ document", encoding="utf-8")
+
+    with pytest.raises(FileNotFoundError, match="no .md files") as error:
+        read_faq_files(tmp_path)
+    assert str(tmp_path) in str(error.value)
+
+
+# --- Indexed sections ---
+
+
+def test_the_real_faq_is_indexed_with_source_title_and_text(
+    real_sections: list[tuple[str, str, str]],
+) -> None:
+    # The real_sections fixture already removed NIMBO_DATA_DIR for this test.
+    index = _index_faq()
+
+    assert [(s.source, s.title, s.text) for s in index] == real_sections
+
+
+def test_title_and_text_terms_are_computed_apart(tmp_path: Path) -> None:
+    (tmp_path / "horarios.md").write_text("# Horarios\n\nDe 9 a 18.\n", encoding="utf-8")
+
+    [section] = _index_faq(tmp_path)
+
+    assert section.title_terms == {"horari"}
+    assert section.text_terms == {"9", "18"}
+
+
+def test_sections_are_indexed_with_the_same_normalization_as_questions(tmp_path: Path) -> None:
+    markdown = "# Tarjetas\n\n## Pérdida o robo\n\nSi perdiste tu tarjeta, bloqueala.\n"
+    (tmp_path / "tarjetas.md").write_text(markdown, encoding="utf-8")
+
+    [section] = _index_faq(tmp_path)
+
+    # "Pérdida" in the title and "perdi" in a question give the same term.
+    assert terms("perdi") <= section.title_terms
+    assert terms("me robaron la tarjeta") <= section.title_terms
+    assert terms("cómo bloqueo la tarjeta") <= section.text_terms
+
+
+def test_indexed_sections_are_immutable(tmp_path: Path) -> None:
+    (tmp_path / "horarios.md").write_text("# Horarios\n\nDe 9 a 18.\n", encoding="utf-8")
+    [section] = _index_faq(tmp_path)
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        section.title = "Otro título"  # type: ignore[misc]

@@ -62,11 +62,13 @@ Se aplica **la misma función** a la pregunta y a cada sección (título y texto
 ### 6. Interfaz y modelo del resultado
 - `Retriever` es un `typing.Protocol` con un único método `search(query: str, limit: int = 3) -> list[FaqSection]`.
 - `FaqSection` es una dataclass `frozen` con `source` (nombre del archivo, por ejemplo `tarjetas.md`), `title`, `text` (markdown crudo) y `score`.
+- Al cargar todavía no hay puntaje: el índice usa un tipo interno privado, `_IndexedSection` (`frozen`, con `source`, `title`, `text` y los términos del título y del texto calculados una vez), que se convierte en `FaqSection` con su puntaje al buscar. Así `FaqSection` es siempre un resultado y nunca lleva un puntaje "de relleno". Alternativas descartadas: un `score = 0` por defecto (no distingue "sin puntuar" de "no coincide"), `score: int | None` (obliga a contemplar `None`) y sacar el puntaje de `FaqSection` (cambiaba la spec).
 - **El `score` queda en el modelo para tests y depuración, pero no se le muestra al LLM** (un número suelto puede llevarlo a decir "estoy 60 % seguro"); lo decide la tool en el otro change.
 - La implementación es una clase, `KeywordRetriever(faq_dir: Path | None = None)`, porque guarda el índice armado al crearla; sin argumento usa `data_dir() / "faq"`. La interfaz y el modelo van separados de la implementación dentro de `src/nimbo/faq.py`.
 
 ### 7. Lectura de archivos y errores
 - Los `.md` se leen con **`encoding="utf-8"` explícito**: en Windows el encoding por defecto puede no ser UTF-8 y rompería las tildes.
+- En concreto se usa **`"utf-8-sig"`**, que es UTF-8 y además descarta un BOM inicial: PowerShell 5.1 y algunos editores de Windows lo agregan, y sin esto `"﻿# Título"` no se reconoce como título. Los finales de línea `\r\n` se leen igual que `\n`.
 - Si la carpeta no existe o no tiene ningún `.md`, crear el buscador lanza **`FileNotFoundError` con la ruta en el mensaje**.
   - Pros: es la excepción estándar de "no está el archivo"; un solo tipo para los dos casos.
   - Alternativa: `ValueError` para la carpeta vacía. Contra: separa en dos tipos algo que para quien lo usa es lo mismo (no hay FAQ que leer).
