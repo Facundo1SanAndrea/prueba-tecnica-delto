@@ -1,9 +1,11 @@
-# Transferencias
+# Seguridad
 
-Las transferencias a otras cuentas son inmediatas, las 24 horas, todos los días.
+Banco Nimbo nunca te va a pedir por chat, mail o teléfono:
 
-Límite diario: $1.500.000 por cuenta en pesos y USD 5.000 por cuenta en dólares. Podés pedir un aumento de límite en una sucursal.
+- tu clave de home banking,
+- el código de seguridad de tu tarjeta,
+- el código del token o de un SMS.
 
-Las transferencias no tienen costo.
+Si alguien te los pide en nombre del banco, no los compartas y avisanos.
 
-Si una transferencia no llegó, esperá 2 horas hábiles antes de hacer un reclamo.
+Nunca compartas el número completo de tu tarjeta en una conversación.

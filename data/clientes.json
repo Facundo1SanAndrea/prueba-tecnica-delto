@@ -1,11 +1,40 @@
-# Seguridad
-
-Banco Nimbo nunca te va a pedir por chat, mail o teléfono:
-
-- tu clave de home banking,
-- el código de seguridad de tu tarjeta,
-- el código del token o de un SMS.
-
-Si alguien te los pide en nombre del banco, no los compartas y avisanos.
-
-Nunca compartas el número completo de tu tarjeta en una conversación.
+[
+  {
+    "id": "c-001",
+    "nombre": "Lucía Ferreyra",
+    "documento": "30111222",
+    "telefono": "+5491155550001",
+    "cuentas": [
+      {"tipo": "caja_ahorro", "moneda": "ARS", "saldo": 254300.50},
+      {"tipo": "caja_ahorro", "moneda": "USD", "saldo": 1200.00}
+    ],
+    "movimientos": [
+      {"fecha": "2026-11-28", "moneda": "ARS", "descripcion": "Supermercado La Esquina", "monto": -45200.00},
+      {"fecha": "2026-11-27", "moneda": "ARS", "descripcion": "Transferencia recibida - M. Gómez", "monto": 120000.00},
+      {"fecha": "2026-11-25", "moneda": "USD", "descripcion": "Compra en el exterior", "monto": -35.90}
+    ]
+  },
+  {
+    "id": "c-002",
+    "nombre": "Martín Sosa",
+    "documento": "28999888",
+    "telefono": "+5493515550002",
+    "cuentas": [
+      {"tipo": "cuenta_corriente", "moneda": "ARS", "saldo": -18500.00}
+    ],
+    "movimientos": [
+      {"fecha": "2026-11-30", "moneda": "ARS", "descripcion": "Débito automático - Luz", "monto": -32000.00},
+      {"fecha": "2026-11-20", "moneda": "ARS", "descripcion": "Sueldo", "monto": 850000.00}
+    ]
+  },
+  {
+    "id": "c-003",
+    "nombre": "Ana Paz",
+    "documento": "40555666",
+    "telefono": "+5492615550003",
+    "cuentas": [
+      {"tipo": "caja_ahorro", "moneda": "ARS", "saldo": 0}
+    ],
+    "movimientos": []
+  }
+]

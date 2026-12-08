@@ -96,6 +96,33 @@
 - **Mitigación:** si se repite, volver a correr el comando; si persiste, pausar la sincronización o mover el repo fuera de OneDrive. Excluir `.venv/` de la sincronización se configura en OneDrive, no en el repo.
 - **Nota:** el `.env` con la API key también se sincroniza con la nube de OneDrive, aunque no llegue a GitHub (está en `.gitignore`).
 
+### 1.18 Capa de datos de clientes (change `add-client-accounts`)
+- **Representación: dataclasses frozen con una función de parseo a mano.** Por qué: sin magia (el parseo se lee línea por línea y se defiende solo), inmutables (los datos de un cliente no se modifican por accidente) y alcanza para 3 clientes fijos. Alternativas: Pydantic (validación declarativa con errores más descriptivos; el SDK de Anthropic ya depende de él, así que no suma una dependencia real, pero para estos datos la validación aporta poco) y dicts sueltos (descartados: sin tipos, cada `cliente["saldo"]` es un error de tipeo esperando a pasar).
+- **Montos: `Decimal`, cargados con `json.load(..., parse_float=Decimal)`.** Por qué: en un banco no es defendible usar `float` (`0.1 + 0.2 != 0.3`) y así el número nunca pasa por `float`. Alternativas: `float` (lo que da `json.load` sin hacer nada) y centavos como `int` (exacto, pero menos legible al convertir al cargar y al mostrar).
+- **Formato de montos: función propia `format_amount()`** (`$254.300,50`, `USD 1.200,00`). Descartados `locale` (en Windows depende de la configuración regional de la máquina, no es confiable) y Babel (otra dependencia para una sola función).
+- **Casos borde:**
+  - Saldo negativo con el signo adelante: `-$18.500,00` (Martín); `$-18.500,00` se lee raro y no es como lo muestran los home banking argentinos.
+  - Cliente sin movimientos (Ana): lista vacía, no un error; saldo `$0,00`.
+  - Cuentas en dos monedas (Lucía): un saldo por cuenta, nunca se suman monedas.
+  - Movimientos ordenados por fecha descendente al leer, sin depender de que el JSON ya venga ordenado.
+- **El DNI (`documento`) se carga pero no se expone a las tools.** Por qué: minimización de datos; el LLM no recibe datos personales que no necesita.
+- **Teléfono:** se normaliza solo quitando espacios, guiones y paréntesis, y se compara exacto (un teléfono parcial no debe coincidir con un cliente). Un teléfono inexistente devuelve `None`.
+- **Moneda que el cliente no tiene (por ejemplo EUR): lista vacía.** Alternativa: una señal explícita de "no hay cuenta en esa moneda". Limitación conocida: con lista vacía no se distingue "no tenés movimientos en EUR" de "no tenés cuenta en EUR".
+- **Límite de movimientos:** 5 por defecto, rango válido de 1 a 20 (el máximo es arbitrario; se aclara como supuesto en el README). **Fuera de rango: `ValueError` con el rango válido (error claro)**; la capa de tools lo convierte en un mensaje para el LLM. Alternativa descartada: corregir en silencio (`limit=50` pasa a 20): nunca falla, pero el LLM podría afirmar que muestra 50 movimientos cuando recibió 20, y el asistente estaría mintiendo. El límite se valida antes de filtrar, para que un pedido inválido falle aunque el cliente no tenga movimientos.
+- **Teléfono sin `+` (por ejemplo `5491155550001`): no encuentra al cliente** (`None`). Alternativa: normalización agresiva (agregar el `+`, quitar el `9` o el `0` de área), más tolerante pero adivina formatos y podría identificar al cliente equivocado. Consecuencia: el mensaje de `/login` (change `add-assistant-agent`) tiene que mostrar el formato esperado.
+- **Filtro de moneda sin distinguir mayúsculas** (`"usd"` equivale a `"USD"`): el modelo puede mandar la moneda en minúsculas y no tiene sentido fallar por eso.
+- **Negativo en dólares como `-USD 35,90`**, con el signo delante del símbolo, coherente con `-$18.500,00`.
+- **Tipo de cuenta desconocido: se humaniza** (`plazo_fijo` pasa a `Plazo fijo`) con un diccionario de etiquetas para los tipos conocidos (`caja_ahorro` es "Caja de ahorro", `cuenta_corriente` es "Cuenta corriente"). Por qué: el texto lo lee el cliente, y un identificador con guion bajo en el chat de un banco parece un error. Alternativas descartadas: mostrar el valor crudo (se nota enseguida que falta un tipo, pero el cliente ve el identificador interno) y fallar ante un tipo desconocido. Contras asumidos: puede ocultar que falta un tipo en el diccionario (se cubre con un test que verifica que todos los tipos de `clientes.json` están en el diccionario) y queda raro con siglas (`cuenta_usd` sería "Cuenta usd").
+- **La capa de datos expone ambas cosas:** los modelos con `Decimal` y `format_amount()`. Qué recibe el LLM (montos crudos o ya formateados) se decide en el change del agente. Ojo: `Decimal` no es serializable a JSON, así que a las tools tiene que ir como texto.
+
+### 1.19 Incidente: contenidos de los archivos de la consigna mezclados
+- **Qué pasó:** al copiar los archivos de la consigna al repo, sus contenidos quedaron corridos: `consigna.pdf` tenía el JSON de los clientes, `data/clientes.json` el texto de Seguridad, `seguridad.md` el de Transferencias, `transferencias.md` el de Tarjetas y `tarjetas.md` un duplicado de Atención. Ya venía así desde el commit `92ec3c9`; fue un error al copiar, no de los pasos posteriores.
+- **Cómo se detectó:** Claude Code leyó los datos reales al empezar el explore de `add-client-accounts`. El test de `config.py` no lo detectó porque solo comprobaba que `clientes.json` existiera, no que fuera un JSON válido. Los tamaños de archivo confirmaron el diagnóstico (por ejemplo `consigna.pdf` medía 1315 bytes, igual que `clientes.json`; el PDF real pesa 87473).
+- **Cómo se resolvió:** los cuatro `.md` del FAQ se reemplazaron con los originales; `data/clientes.json` y `consigna.pdf` se extrajeron con un script directamente del zip de Delto (en `Downloads`), leyendo solo esos dos archivos por nombre, para no depender de nombres con sufijo ni de copias a mano. Se comparó cada archivo del zip con el del repo byte a byte y se verificó: títulos del FAQ correctos, `clientes.json` con 3 clientes, `consigna.pdf` como PDF real de 2 páginas y `pytest` en verde (8 tests). La corrección se commitea encima del historial ya subido, sin reescribirlo.
+- **Causa probable:** Windows abrió el zip varias veces sin extraerlo y dejó copias con sufijos `(1)`, `(2)`, `(3)` en carpetas temporales; al copiar archivos de distintas aperturas se mezclaron los contenidos. Es una hipótesis, no está confirmada.
+- **Qué se agregó para que no se repita:** un test que comprueba que cada archivo del FAQ empieza con su título esperado y que `clientes.json` es un JSON válido.
+- **Lección:** que los tests pasen no prueba que detecten el error; hay que verificar el contenido, no solo que el archivo exista.
+
 ---
 
 ## 2. Supuestos tomados
@@ -135,6 +162,8 @@
 ## 7. Pendientes
 - Cargar la hora de inicio en `PLAN.md` y las franjas de tiempo en este documento.
 - Definir la resolución de la contradicción de horarios.
-- Dataclass vs Pydantic (Paso 2).
+- Límite de movimientos fuera de rango: corregir en silencio o error claro (Paso 2).
+- Commitear la corrección de los archivos de la consigna junto con `tests/test_data_files.py`, y subirla.
+- Revisar los artefactos del change `add-client-accounts` (propuesta, specs, diseño y tareas) antes del commit.
 - Interfaz del `Retriever`: `Protocol` vs `ABC` (Paso 3).
 - Cómo mitigar sinónimos en el retriever (Paso 3).

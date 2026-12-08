@@ -1,8 +1,16 @@
-# Atención al cliente
+# Tarjetas
 
-Nuestro equipo de atención te ayuda por chat y por teléfono de lunes a viernes de 9 a 18 hs. Fuera de ese horario, el asistente virtual está disponible las 24 horas.
+Banco Nimbo ofrece dos tarjetas de crédito: Clásica y Oro.
 
-Teléfono: 0800-555-6462 (NIMBO)
-Sucursales: de lunes a viernes de 10 a 15 hs.
+| Tarjeta | Mantenimiento mensual | Límite inicial |
+|---|---|---|
+| Clásica | $3.200 | $800.000 |
+| Oro | $6.900 | $2.500.000 |
 
-Para reclamos, pedí hablar con una persona del equipo de atención. Te damos un número de gestión para que puedas seguirlo.
+El primer año el mantenimiento está bonificado al 100%.
+
+La tarjeta llega a tu domicilio entre 7 y 10 días hábiles después de aprobada.
+
+## Pérdida o robo
+
+Si perdiste tu tarjeta o te la robaron, bloqueala desde la app (Tarjetas > Bloquear) o llamá al 0800-555-6462, que atiende de lunes a viernes de 8 a 20 hs.

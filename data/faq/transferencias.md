@@ -1,16 +1,9 @@
-# Tarjetas
+# Transferencias
 
-Banco Nimbo ofrece dos tarjetas de crédito: Clásica y Oro.
+Las transferencias a otras cuentas son inmediatas, las 24 horas, todos los días.
 
-| Tarjeta | Mantenimiento mensual | Límite inicial |
-|---|---|---|
-| Clásica | $3.200 | $800.000 |
-| Oro | $6.900 | $2.500.000 |
+Límite diario: $1.500.000 por cuenta en pesos y USD 5.000 por cuenta en dólares. Podés pedir un aumento de límite en una sucursal.
 
-El primer año el mantenimiento está bonificado al 100%.
+Las transferencias no tienen costo.
 
-La tarjeta llega a tu domicilio entre 7 y 10 días hábiles después de aprobada.
-
-## Pérdida o robo
-
-Si perdiste tu tarjeta o te la robaron, bloqueala desde la app (Tarjetas > Bloquear) o llamá al 0800-555-6462, que atiende de lunes a viernes de 8 a 20 hs.
+Si una transferencia no llegó, esperá 2 horas hábiles antes de hacer un reclamo.
