@@ -4,6 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from nimbo.config import data_dir
 
@@ -63,6 +64,34 @@ _SUFFIXES = sorted(
 _ENCLITIC_PRONOUN = re.compile(r"^(?P<verb>\w{3,}[aeir])(?:las|los|la|lo)$")
 
 _TOKEN = re.compile(r"[a-z0-9]+")
+
+DEFAULT_RESULTS_LIMIT = 3
+
+
+# --- Interface: what the agent depends on ---
+
+
+@dataclass(frozen=True)
+class FaqSection:
+    """One search result: an FAQ section and how well it matched the question."""
+
+    source: str  # file name, e.g. "tarjetas.md"
+    title: str
+    text: str  # raw markdown, tables included
+    score: int  # for tests and debugging; not meant to be shown to the LLM
+
+
+class Retriever(Protocol):
+    """Anything that finds the FAQ sections for a question.
+
+    Results come best first, all with a score above zero, at most `limit` of
+    them; no match gives an empty list, and a limit below 1 raises ValueError.
+    """
+
+    def search(self, query: str, limit: int = DEFAULT_RESULTS_LIMIT) -> list[FaqSection]: ...
+
+
+# --- Keyword implementation ---
 
 
 def terms(text: str) -> set[str]:
@@ -155,6 +184,50 @@ def _index_faq(faq_dir: Path | None = None) -> list[_IndexedSection]:
         for file_name, markdown in read_faq_files(faq_dir)
         for title, text in split_sections(file_name, markdown)
     ]
+
+
+class KeywordRetriever:
+    """Finds FAQ sections by the words they share with the question.
+
+    The FAQ is read and indexed once, when the retriever is created; by
+    default from the "faq" folder inside the configured data folder.
+    """
+
+    def __init__(self, faq_dir: Path | None = None) -> None:
+        self._sections = _index_faq(faq_dir)
+
+    def search(self, query: str, limit: int = DEFAULT_RESULTS_LIMIT) -> list[FaqSection]:
+        """Return up to `limit` sections that share terms with the query, best first.
+
+        Raises ValueError if limit is below 1, checked first, so an invalid
+        request fails even when nothing would match.
+        """
+        if limit < 1:
+            raise ValueError(f"limit must be at least 1, got {limit}")
+
+        query_terms = terms(query)
+        scored = [(_score(query_terms, section), section) for section in self._sections]
+        matches = [(score, section) for score, section in scored if score > 0]
+        # Python's sort is stable (also with reverse=True): sections with the
+        # same score keep the index order, which is by file name and position.
+        matches.sort(key=lambda match: match[0], reverse=True)
+        return [
+            FaqSection(section.source, section.title, section.text, score)
+            for score, section in matches[:limit]
+        ]
+
+
+def _score(query_terms: set[str], section: _IndexedSection) -> int:
+    """Count the distinct query terms in the section: 2 if in the title, else 1 if in the text.
+
+    A term in both the title and the text counts 2, not 3; and a term counts
+    once however many times the section repeats it.
+    """
+    return sum(
+        2 if term in section.title_terms else 1
+        for term in query_terms
+        if term in section.title_terms or term in section.text_terms
+    )
 
 
 def _add_section(sections: list[tuple[str, str]], title: str, lines: list[str]) -> None:

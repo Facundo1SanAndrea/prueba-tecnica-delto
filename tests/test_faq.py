@@ -5,7 +5,14 @@ from pathlib import Path
 import pytest
 
 from nimbo.config import DATA_DIR_ENV_VAR
-from nimbo.faq import _index_faq, read_faq_files, split_sections, terms
+from nimbo.faq import (
+    FaqSection,
+    KeywordRetriever,
+    _index_faq,
+    read_faq_files,
+    split_sections,
+    terms,
+)
 
 # --- Normalization ---
 
@@ -259,3 +266,162 @@ def test_indexed_sections_are_immutable(tmp_path: Path) -> None:
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         section.title = "Otro título"  # type: ignore[misc]
+
+
+# --- Keyword search ---
+
+
+def _retriever(faq_dir: Path, files: dict[str, str]) -> KeywordRetriever:
+    for name, markdown in files.items():
+        (faq_dir / name).write_text(markdown, encoding="utf-8")
+    return KeywordRetriever(faq_dir)
+
+
+def _found(results: list[FaqSection]) -> list[tuple[str, int]]:
+    return [(result.title, result.score) for result in results]
+
+
+# Four sections that mention "tarjeta". The best match (term in the title)
+# is the last one in file order, so cutting before sorting would miss it.
+FOUR_SECTIONS = {
+    "a.md": "# Uno\n\nTarjeta.\n",
+    "b.md": "# Dos\n\nTarjeta.\n",
+    "c.md": "# Tres\n\nTarjeta.\n",
+    "d.md": "# Tarjetas\n\nTodo sobre la tarjeta.\n",
+}
+
+
+def test_a_term_in_the_title_weighs_double(tmp_path: Path) -> None:
+    retriever = _retriever(
+        tmp_path,
+        {
+            "a.md": "# Atención\n\nLos horarios cambian en verano.\n",
+            "b.md": "# Horarios\n\nDe 9 a 18.\n",
+        },
+    )
+
+    # b.md comes later in the file order: only the title weight puts it first.
+    assert _found(retriever.search("horarios")) == [("Horarios", 2), ("Atención", 1)]
+
+
+def test_a_term_in_the_title_and_the_text_counts_two_not_three(tmp_path: Path) -> None:
+    retriever = _retriever(tmp_path, {"a.md": "# Horarios\n\nLos horarios son de 9 a 18.\n"})
+
+    assert _found(retriever.search("horarios")) == [("Horarios", 2)]
+
+
+def test_a_repeated_term_counts_once(tmp_path: Path) -> None:
+    retriever = _retriever(
+        tmp_path,
+        {
+            "a.md": "# Avisos\n\nTarjeta, tarjeta, tarjeta y otra tarjeta.\n",
+            "b.md": "# Novedades\n\nLa tarjeta tiene un límite nuevo.\n",
+        },
+    )
+
+    # Two distinct terms beat one term repeated four times.
+    assert _found(retriever.search("límite de la tarjeta")) == [("Novedades", 2), ("Avisos", 1)]
+
+
+def test_ties_keep_the_file_and_position_order(tmp_path: Path) -> None:
+    retriever = _retriever(
+        tmp_path,
+        {
+            "b.md": "# Banco\n\nLa tarjeta llega en 7 días.\n\n## Alfa\n\nOtra tarjeta.\n",
+            "a.md": "# Ruta\n\nUna tarjeta.\n",
+        },
+    )
+
+    # Same score for all three: a.md before b.md and, inside b.md, the file
+    # order. The titles are not in alphabetical order (in either direction)
+    # on purpose, so breaking ties by title would fail.
+    assert _found(retriever.search("tarjeta")) == [("Ruta", 1), ("Banco", 1), ("Banco > Alfa", 1)]
+
+
+def test_the_default_limit_is_three_best_first(tmp_path: Path) -> None:
+    results = _retriever(tmp_path, FOUR_SECTIONS).search("tarjeta")
+
+    assert _found(results) == [("Tarjetas", 2), ("Uno", 1), ("Dos", 1)]
+
+
+def test_limit_one_gives_only_the_best(tmp_path: Path) -> None:
+    results = _retriever(tmp_path, FOUR_SECTIONS).search("tarjeta", limit=1)
+
+    assert _found(results) == [("Tarjetas", 2)]
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+@pytest.mark.parametrize("query", ["tarjeta", "", "¿qué tasa tiene el plazo fijo?"])
+def test_a_limit_below_one_raises_a_clear_error(tmp_path: Path, query: str, limit: int) -> None:
+    # Also for questions that match nothing: the limit is checked first.
+    retriever = _retriever(tmp_path, FOUR_SECTIONS)
+
+    with pytest.raises(ValueError, match="at least 1"):
+        retriever.search(query, limit=limit)
+
+
+@pytest.mark.parametrize(
+    "query", ["¿qué tasa tiene el plazo fijo?", "", "¿qué es lo que tengo que hacer?"]
+)
+def test_no_match_gives_an_empty_list(tmp_path: Path, query: str) -> None:
+    assert _retriever(tmp_path, FOUR_SECTIONS).search(query) == []
+
+
+def test_only_sections_with_a_match_are_returned(tmp_path: Path) -> None:
+    retriever = _retriever(
+        tmp_path,
+        {"a.md": "# Tarjetas\n\nLímites.\n", "b.md": "# Transferencias\n\nSon inmediatas.\n"},
+    )
+
+    assert _found(retriever.search("tarjeta")) == [("Tarjetas", 2)]
+
+
+def test_the_question_is_normalized_like_the_sections(tmp_path: Path) -> None:
+    retriever = _retriever(
+        tmp_path, {"tarjetas.md": "# Tarjetas\n\n## Pérdida o robo\n\nBloqueala desde la app.\n"}
+    )
+
+    [result] = retriever.search("PERDI")
+
+    assert result.title == "Tarjetas > Pérdida o robo"
+
+
+def test_results_carry_source_title_text_and_score(tmp_path: Path) -> None:
+    retriever = _retriever(
+        tmp_path,
+        {"tarjetas.md": "# Tarjetas\n\n## Pérdida o robo\n\nLlamá al 0800 de 8 a 20 hs.\n"},
+    )
+
+    # "robaron" and "tarjeta" are both in the title: 2 + 2.
+    assert retriever.search("me robaron la tarjeta") == [
+        FaqSection(
+            source="tarjetas.md",
+            title="Tarjetas > Pérdida o robo",
+            text="Llamá al 0800 de 8 a 20 hs.",
+            score=4,
+        )
+    ]
+
+
+def test_results_are_immutable(tmp_path: Path) -> None:
+    [result] = _retriever(tmp_path, {"a.md": "# Tarjetas\n\nLímites.\n"}).search("tarjeta")
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        result.score = 99  # type: ignore[misc]
+
+
+def test_the_faq_is_read_once_when_the_retriever_is_created(tmp_path: Path) -> None:
+    retriever = _retriever(tmp_path, {"a.md": "# Tarjetas\n\nLímites.\n"})
+    (tmp_path / "a.md").unlink()
+
+    # Searching does not read the folder again.
+    assert _found(retriever.search("tarjeta")) == [("Tarjetas", 2)]
+
+
+def test_the_default_retriever_searches_the_real_faq(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+
+    first = KeywordRetriever().search("me robaron la tarjeta")[0]
+
+    assert (first.source, first.title) == ("tarjetas.md", "Tarjetas > Pérdida o robo")
+    assert "de 8 a 20 hs" in first.text
