@@ -10,13 +10,13 @@
 
 - [x] 2.1 Implementar la regla de tarjeta: 13 a 19 dígitos pegados, o grupos 4-4-4-4 (con un grupo final opcional de 1 a 3) o 4-6-5 separados por espacio o guion; sin dígito pegado antes ni después y sin "+" delante; validada con Luhn; reemplazada por `[TARJETA OCULTA]` con el tipo `CARD`; verificar con `uv run ruff check .`
 - [x] 2.2 Tests con los escenarios del requisito "Número de tarjeta": con espacios, con guiones, pegada, 4-6-5; no pasa Luhn; `+5491155550003` (pasa Luhn) y `+5491155550001` no se enmascaran; `5491155550003` pegado sí (riesgo documentado); CBU `2850590940090418135201` no; DNI, 0800, montos ("$254.300,50", "1200"), fecha y "la tarjeta terminada en 4417" no; más los teléfonos de `clientes.json`, que no se enmascaran. Verificar con `uv run pytest` y comprobación por mutación (sin Luhn, sin la regla del "+", sin bordes de dígitos, cualquier separador entre dígitos, largo mínimo 11 en vez de 13)
-- [ ] 2.3 Revisión del usuario y commit
+- [x] 2.3 Revisión del usuario y commit
 
 ## 3. Clave
 
-- [ ] 3.1 Implementar la regla de clave después de la de tarjeta: "clave", "contraseña" o "password" (con o sin tilde), hasta 3 palabras en el medio sin cruzar `. ? !`, conector `es`, `:` o `=`, y la palabra siguiente sin la puntuación final, salvo que empiece con `[`; expresión compilada con `re.IGNORECASE`; reemplazada por `[CLAVE OCULTA]` con el tipo `PASSWORD`; verificar con `uv run ruff check .`
-- [ ] 3.2 Tests con los escenarios del requisito "Clave de home banking": "mi clave es Nimbo2024"; con punto final y una pregunta después; "Contraseña: abc123", "contrasena = abc123" y "PASSWORD = abc123"; "mi clave de home banking es Nimbo2024" se enmascara; "mi clave de la app nueva es Nimbo2024" no (4 palabras en el medio); "mi clave es incorrecta" y "la clave de home banking es incorrecta" se enmascaran (falsos positivos documentados); "olvidé mi clave nueva" no cambia; "mi clave es [CLAVE OCULTA]" no cambia. Verificar con `uv run pytest` y comprobación por mutación (sin conector obligatorio, hasta 4 palabras en el medio, sin palabras en el medio, puntuación final dentro de la máscara, sin la excepción de `[`, sin "contraseña", sin "password", sensible a tildes, sin `re.IGNORECASE`)
-- [ ] 3.3 Revisión del usuario y commit
+- [x] 3.1 Implementar la regla de clave después de la de tarjeta: "clave", "contraseña" o "password" (con o sin tilde), hasta 3 palabras en el medio sin cruzar `. ? !`, conector `es`, `:` o `=`, y la palabra siguiente sin la puntuación final, salvo que empiece con `[`; expresión compilada con `re.IGNORECASE`; reemplazada por `[CLAVE OCULTA]` con el tipo `PASSWORD`; verificar con `uv run ruff check .`
+- [x] 3.2 Tests con los escenarios del requisito "Clave de home banking": "mi clave es Nimbo2024"; con punto final y una pregunta después; "Contraseña: abc123", "contrasena = abc123" y "PASSWORD = abc123"; "mi clave de home banking es Nimbo2024" se enmascara; "mi clave de la app nueva es Nimbo2024" no (4 palabras en el medio); "mi clave es incorrecta" y "la clave de home banking es incorrecta" se enmascaran (falsos positivos documentados); "olvidé mi clave nueva" no cambia; "mi clave es [CLAVE OCULTA]" no cambia. Verificar con `uv run pytest` y comprobación por mutación (sin conector obligatorio, hasta 4 palabras en el medio, sin palabras en el medio, puntuación final dentro de la máscara, sin la excepción de `[`, sin "contraseña", sin "password", sensible a tildes, sin `re.IGNORECASE`)
+- [x] 3.3 Revisión del usuario y commit
 
 ## 4. Códigos
 

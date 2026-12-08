@@ -123,3 +123,66 @@ def test_client_phones_are_not_masked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert phones  # the test must not pass with an empty list
     for phone in phones:
         assert mask_sensitive(f"mi teléfono es {phone}").text == f"mi teléfono es {phone}"
+
+
+# --- Password ---
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mi clave es Nimbo2024", "mi clave es [CLAVE OCULTA]"),
+        (
+            "mi clave es Nimbo2024. ¿Por qué no puedo entrar?",
+            "mi clave es [CLAVE OCULTA]. ¿Por qué no puedo entrar?",
+        ),
+        ("mi clave es Nimbo2024!!", "mi clave es [CLAVE OCULTA]!!"),
+        ("MI CLAVE ES Nimbo2024", "MI CLAVE ES [CLAVE OCULTA]"),
+        ("Contraseña: abc123", "Contraseña: [CLAVE OCULTA]"),
+        ("contrasena = abc123", "contrasena = [CLAVE OCULTA]"),
+        ("PASSWORD = abc123", "PASSWORD = [CLAVE OCULTA]"),
+        ("clave:abc123", "clave:[CLAVE OCULTA]"),
+        ("mi clave es: abc123", "mi clave es: [CLAVE OCULTA]"),
+        # A dot inside the password is part of it; only the final punctuation stays out.
+        ("mi clave es abc.def.", "mi clave es [CLAVE OCULTA]."),
+        # Up to 3 words between the keyword and the connector.
+        ("mi clave de home banking es Nimbo2024", "mi clave de home banking es [CLAVE OCULTA]"),
+        # With two connectors, the first one wins: taking the farthest one would mask
+        # "nueva" and let the password through.
+        ("mi clave es Nimbo2024 y es nueva", "mi clave es [CLAVE OCULTA] y es nueva"),
+        # Documented false positives: masking too much is cheap, letting a password through is not.
+        ("mi clave es incorrecta", "mi clave es [CLAVE OCULTA]"),
+        ("la clave de home banking es incorrecta", "la clave de home banking es [CLAVE OCULTA]"),
+    ],
+)
+def test_passwords_are_masked(text: str, expected: str) -> None:
+    assert mask_sensitive(text) == FilterResult(
+        text=expected, found=frozenset({SensitiveKind.PASSWORD})
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "olvidé mi clave nueva",  # no connector
+        "¿cuál es mi clave?",
+        "mi clave de la app nueva es Nimbo2024",  # known limit: 4 words in between
+        "mi clave anda mal. Es raro",  # the words in between do not cross a "."
+        "¿sirve la clave vieja? Es urgente",  # ... nor a "?"
+        "las claves son distintas",  # "claves" is not the keyword "clave"
+        "el cónclave es mañana",  # "clave" inside another word is not the keyword
+        "mi clave es ...",  # punctuation alone is not a password
+        "mi clave es [CLAVE OCULTA]",  # already masked
+    ],
+)
+def test_text_without_a_password_is_kept(text: str) -> None:
+    assert mask_sensitive(text) == FilterResult(text=text, found=frozenset())
+
+
+def test_masking_a_password_twice_changes_nothing() -> None:
+    # The mask itself contains the word "CLAVE": on a second pass it must not act as a
+    # keyword and take "fácil" (3 words later, after "es") as a password.
+    once = mask_sensitive("mi clave es Nimbo2024 y no es fácil")
+
+    assert once.text == "mi clave es [CLAVE OCULTA] y no es fácil"
+    assert mask_sensitive(once.text).text == once.text

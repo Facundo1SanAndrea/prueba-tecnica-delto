@@ -28,6 +28,24 @@ _CARD = re.compile(
 
 _CARD_SEPARATORS = str.maketrans("", "", " -")
 
+PASSWORD_MASK = "[CLAVE OCULTA]"
+
+# "mi clave es X", "contraseña: X", "mi clave de home banking es X": the word after the
+# connector is the password. Only that word is replaced; the prefix is kept as it was.
+_PASSWORD = re.compile(
+    r"""
+    (?P<prefix>
+        (?<!\[)                          # not the word inside a mask already in place
+        \b(?:clave|contrase[nñ]a|password)
+        (?:\s+[^\s.?!:=]+){0,3}?         # up to 3 words in between, none crossing . ? !
+        (?:\s+es\s+|\s*[:=]\s*)          # connector: "es", ":" or "="
+    )
+    (?P<secret>[^\s\[.,;:!?][^\s]*?)     # the password: no spaces, never starts with "["
+    (?=[.,;:!?]*(?:\s|$))                # final punctuation stays out of the mask
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
 
 class SensitiveKind(StrEnum):
     CARD = "card"
@@ -45,6 +63,7 @@ def mask_sensitive(text: str) -> FilterResult:
     """Return the text with sensitive data masked and the kinds found."""
     found: set[SensitiveKind] = set()
     text = _CARD.sub(lambda match: _mask_card(match, found), text)
+    text = _PASSWORD.sub(lambda match: _mask_password(match, found), text)
     return FilterResult(text=text, found=frozenset(found))
 
 
@@ -64,6 +83,11 @@ def _mask_card(match: re.Match[str], found: set[SensitiveKind]) -> str:
         found.add(SensitiveKind.CARD)
         return CARD_MASK + tail
     return candidate
+
+
+def _mask_password(match: re.Match[str], found: set[SensitiveKind]) -> str:
+    found.add(SensitiveKind.PASSWORD)
+    return match.group("prefix") + PASSWORD_MASK
 
 
 def _passes_luhn(digits: str) -> bool:
