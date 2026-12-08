@@ -27,7 +27,7 @@
 ## 5. Cierre
 
 - [x] 5.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
-- [ ] 5.2 Actualizar `PLAN.md` (Paso 2) y `DECISIONES.md` con las decisiones de este change; verificar que coincidan con `design.md`
+- [x] 5.2 Actualizar `PLAN.md` (Paso 2) y `DECISIONES.md` con las decisiones de este change; verificar que coincidan con `design.md`
 
 ## Workflow follow-up
 
