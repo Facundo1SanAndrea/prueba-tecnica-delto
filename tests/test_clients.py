@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from nimbo.clients import ACCOUNT_TYPE_LABELS, Account, Client, load_clients
+from nimbo.clients import (
+    ACCOUNT_TYPE_LABELS,
+    Account,
+    Client,
+    find_client_by_phone,
+    load_clients,
+)
 from nimbo.config import DATA_DIR_ENV_VAR, PROJECT_ROOT
 
 REAL_CLIENTS_FILE = PROJECT_ROOT / "data" / "clientes.json"
@@ -97,3 +103,52 @@ def test_data_dir_env_var_loads_other_clients(
 
     assert [client.id for client in loaded] == ["t-001"]
     assert loaded[0].accounts[0].balance == Decimal("10.5")
+
+
+# --- Identification by phone ---
+
+
+@pytest.mark.parametrize(
+    ("phone", "client_id"),
+    [("+5491155550001", "c-001"), ("+5493515550002", "c-002"), ("+5492615550003", "c-003")],
+)
+def test_find_by_exact_phone(clients: dict[str, Client], phone: str, client_id: str) -> None:
+    found = find_client_by_phone(clients.values(), phone)
+
+    assert found is not None
+    assert found.id == client_id
+
+
+def test_find_ignores_spaces_dashes_and_parentheses(clients: dict[str, Client]) -> None:
+    found = find_client_by_phone(clients.values(), "+54 9 (11) 5555-0001")
+
+    assert found is not None
+    assert found.id == "c-001"
+
+
+def test_stored_phone_is_normalized_too() -> None:
+    # The JSON phones are already clean, so build a client whose stored phone
+    # has separators: the comparison must normalize both sides.
+    client = Client(
+        id="t-001",
+        name="Cliente de Prueba",
+        document="11111111",
+        phone="+54 9 11 0000-0000",
+        accounts=(),
+        movements=(),
+    )
+
+    assert find_client_by_phone([client], "+5491100000000") == client
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "+5491100000000",  # nobody has this number
+        "5491155550001",  # Lucía's number without the leading +
+        "+549115555",  # only a prefix of Lucía's number
+        "",
+    ],
+)
+def test_phone_without_exact_match_returns_none(clients: dict[str, Client], phone: str) -> None:
+    assert find_client_by_phone(clients.values(), phone) is None

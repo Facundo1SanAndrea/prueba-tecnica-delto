@@ -2,6 +2,7 @@
 
 import datetime
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -15,6 +16,9 @@ ACCOUNT_TYPE_LABELS = {
     "caja_ahorro": "Caja de ahorro",
     "cuenta_corriente": "Cuenta corriente",
 }
+
+# Characters ignored when comparing phones: spaces, dashes and parentheses.
+_PHONE_SEPARATORS = str.maketrans("", "", " -()")
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,21 @@ def load_clients(path: Path | None = None) -> list[Client]:
         # so they never go through float (254300.50 stays exact).
         raw_clients = json.load(file, parse_float=Decimal)
     return [_parse_client(raw) for raw in raw_clients]
+
+
+def find_client_by_phone(clients: Iterable[Client], phone: str) -> Client | None:
+    """Return the client with that phone, or None if there is none.
+
+    Spaces, dashes and parentheses are ignored on both sides; everything else
+    must match exactly (a number without the leading + does not match).
+    """
+    wanted = _normalize_phone(phone)
+    return next((c for c in clients if _normalize_phone(c.phone) == wanted), None)
+
+
+def _normalize_phone(phone: str) -> str:
+    """Remove spaces, dashes and parentheses: +54 9 (11) 5555-0001 -> +5491155550001."""
+    return phone.translate(_PHONE_SEPARATORS)
 
 
 def _parse_client(raw: dict[str, Any]) -> Client:

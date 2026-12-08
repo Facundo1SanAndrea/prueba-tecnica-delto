@@ -4,13 +4,13 @@
 
 - [x] 1.1 Crear `src/nimbo/clients.py` con las dataclasses `frozen` `Account` (con la propiedad `label`), `Movement` y `Client`, y la función `load_clients(path=None)` que lee con `parse_float=Decimal`, convierte cada monto a `Decimal` y cada fecha a `date`, y mapea las claves en español; verificar con `uv run ruff check .`
 - [x] 1.2 Tests en `tests/test_clients.py`: se cargan 3 clientes (c-001, c-002, c-003); el saldo de c-001 es exactamente `Decimal("254300.50")` y un `Decimal`, también el saldo `0` de c-003; las fechas son `date`; las etiquetas son "Caja de ahorro" y "Cuenta corriente"; todos los tipos de cuenta de `data/clientes.json` están en el diccionario de etiquetas (falla si aparece un tipo nuevo sin etiqueta); un tipo desconocido como `plazo_fijo` se muestra como "Plazo fijo"; `NIMBO_DATA_DIR` apuntando a un `tmp_path` con su propio `clientes.json` carga esos datos. Verificar con `uv run pytest`
-- [ ] 1.3 Revisión del usuario y commit
+- [x] 1.3 Revisión del usuario y commit
 
 ## 2. Identificación por teléfono
 
-- [ ] 2.1 Implementar `find_client_by_phone(clients, phone)` normalizando solo espacios, guiones y paréntesis; verificar con `uv run ruff check .`
-- [ ] 2.2 Tests: teléfono exacto → c-001; `+54 9 (11) 5555-0001` → c-001; teléfono inexistente → `None`; sin `+` → `None`. Verificar con `uv run pytest`
-- [ ] 2.3 Revisión del usuario y commit
+- [x] 2.1 Implementar `find_client_by_phone(clients, phone)` normalizando solo espacios, guiones y paréntesis; verificar con `uv run ruff check .`
+- [x] 2.2 Tests: teléfono exacto → c-001; `+54 9 (11) 5555-0001` → c-001; teléfono inexistente → `None`; sin `+` → `None`. Verificar con `uv run pytest`
+- [x] 2.3 Revisión del usuario y commit
 
 ## 3. Movimientos recientes
 
