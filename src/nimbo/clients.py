@@ -4,7 +4,7 @@ import datetime
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,10 @@ _PHONE_SEPARATORS = str.maketrans("", "", " -()")
 
 DEFAULT_MOVEMENTS_LIMIT = 5
 MAX_MOVEMENTS_LIMIT = 20
+
+_CENTS = Decimal("0.01")
+# Python formats 1234.5 as "1,234.50"; swapping both separators gives "1.234,50".
+_TO_ARGENTINE_SEPARATORS = str.maketrans(",.", ".,")
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,21 @@ def get_movements(
     # Sorted on every call instead of trusting the file order. Python's sort is
     # stable (also with reverse=True): movements on the same date keep their order.
     return sorted(movements, key=lambda m: m.date, reverse=True)[:limit]
+
+
+def format_amount(amount: Decimal, currency: str) -> str:
+    """Format an amount Argentine style: $254.300,50, USD 1.200,00, -$18.500,00.
+
+    Always 2 decimals, rounded half up (10.005 -> 10,01). ARS uses "$"; any
+    other currency uses its code in uppercase and a space. The sign is decided
+    after rounding, so an amount that rounds to zero never shows a minus sign.
+    """
+    rounded = amount.quantize(_CENTS, rounding=ROUND_HALF_UP)
+    code = currency.upper()
+    prefix = "$" if code == "ARS" else f"{code} "
+    number = f"{abs(rounded):,.2f}".translate(_TO_ARGENTINE_SEPARATORS)
+    sign = "-" if rounded < 0 else ""
+    return f"{sign}{prefix}{number}"
 
 
 def _normalize_phone(phone: str) -> str:

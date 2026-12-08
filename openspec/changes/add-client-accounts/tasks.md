@@ -20,8 +20,8 @@
 
 ## 4. Formato de montos
 
-- [ ] 4.1 Implementar `format_amount(amount, currency)` (cuantiza a 2 decimales, separadores argentinos, `$` o `USD `, signo delante del símbolo, el cero sin signo); verificar con `uv run ruff check .`
-- [ ] 4.2 Tests: `$254.300,50`; `USD 1.200,00`; `-$18.500,00`; `$0,00` para `0` y para `Decimal("-0.00")`; un monto chico sin miles (`-35.90` USD → `-USD 35,90`); redondeo de un tercer decimal. Verificar con `uv run pytest`
+- [x] 4.1 Implementar `format_amount(amount, currency)` (cuantiza a 2 decimales, separadores argentinos, `$` o `USD `, signo delante del símbolo, el cero sin signo); verificar con `uv run ruff check .`
+- [x] 4.2 Tests: `$254.300,50`; `USD 1.200,00`; `-$18.500,00`; `$0,00` para `0` y para `Decimal("-0.00")`; un monto chico sin miles (`-35.90` USD → `-USD 35,90`); redondeo de un tercer decimal. Verificar con `uv run pytest`
 - [ ] 4.3 Revisión del usuario y commit
 
 ## 5. Cierre

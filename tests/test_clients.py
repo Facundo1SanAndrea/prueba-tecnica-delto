@@ -12,6 +12,7 @@ from nimbo.clients import (
     Client,
     Movement,
     find_client_by_phone,
+    format_amount,
     get_movements,
     load_clients,
 )
@@ -276,3 +277,41 @@ def test_accounts_and_movements_never_carry_the_dni(clients: dict[str, Client]) 
     for client in clients.values():
         for item in [*client.accounts, *get_movements(client, limit=20)]:
             assert client.document not in repr(item)
+
+
+# --- Amount formatting ---
+
+
+@pytest.mark.parametrize(
+    ("amount", "currency", "expected"),
+    [
+        # Amounts from the real data
+        ("254300.50", "ARS", "$254.300,50"),
+        ("1200.00", "USD", "USD 1.200,00"),
+        ("-18500.00", "ARS", "-$18.500,00"),
+        ("-35.90", "USD", "-USD 35,90"),
+        ("0", "ARS", "$0,00"),
+        # Thousands separator
+        ("999.99", "ARS", "$999,99"),
+        ("1000", "ARS", "$1.000,00"),
+        ("1234567.89", "ARS", "$1.234.567,89"),
+        # Always two decimals
+        ("10", "USD", "USD 10,00"),
+        ("10.5", "ARS", "$10,50"),
+        # Rounding half up, away from zero on a tie
+        ("10.005", "ARS", "$10,01"),
+        ("-10.005", "ARS", "-$10,01"),
+        ("10.004", "ARS", "$10,00"),
+        # Zero never has a sign, also when a negative amount rounds to zero
+        ("-0.00", "ARS", "$0,00"),
+        ("-0.001", "ARS", "$0,00"),
+        ("-0.004", "USD", "USD 0,00"),
+        # Any other currency: its code in uppercase and a space; codes ignore case
+        ("10", "EUR", "EUR 10,00"),
+        ("10", "eur", "EUR 10,00"),
+        ("1200", "usd", "USD 1.200,00"),
+        ("254300.5", "ars", "$254.300,50"),
+    ],
+)
+def test_format_amount(amount: str, currency: str, expected: str) -> None:
+    assert format_amount(Decimal(amount), currency) == expected
