@@ -2,8 +2,8 @@
 
 ## 1. Tipos del resultado y Luhn
 
-- [ ] 1.1 En `src/nimbo/sensitive.py`, crear `SensitiveKind(StrEnum)` (`CARD`, `CODE`, `PASSWORD`), la dataclass `frozen` `FilterResult(text, found: frozenset[SensitiveKind])`, la función privada `_passes_luhn(digits: str) -> bool` y `mask_sensitive(text)` que por ahora devuelve el texto sin cambios y `found` vacío; verificar con `uv run ruff check .`
-- [ ] 1.2 Tests en `tests/test_sensitive.py`: Luhn acepta 4111111111111111, 5500000000000004 y 378282246310005, y rechaza 4111111111111112 y un dígito cambiado en el medio; "¿cuál es mi saldo?" vuelve igual con `found` vacío; `FilterResult` es inmutable. Verificar con `uv run pytest` y comprobación por mutación (no duplicar los dígitos alternos, duplicar los de la posición equivocada, no restar 9 cuando el doble pasa de 9), borrando `__pycache__` antes de cada corrida
+- [x] 1.1 En `src/nimbo/sensitive.py`, crear `SensitiveKind(StrEnum)` (`CARD`, `CODE`, `PASSWORD`), la dataclass `frozen` `FilterResult(text, found: frozenset[SensitiveKind])`, la función privada `_passes_luhn(digits: str) -> bool` y `mask_sensitive(text)` que por ahora devuelve el texto sin cambios y `found` vacío; verificar con `uv run ruff check .`
+- [x] 1.2 Tests en `tests/test_sensitive.py`: Luhn acepta 4111111111111111, 5500000000000004 y 378282246310005, y rechaza 4111111111111112 y un dígito cambiado en el medio; "¿cuál es mi saldo?" vuelve igual con `found` vacío; `FilterResult` es inmutable. Verificar con `uv run pytest` y comprobación por mutación (no duplicar los dígitos alternos, duplicar los de la posición equivocada, no restar 9 cuando el doble pasa de 9), borrando `__pycache__` antes de cada corrida
 - [ ] 1.3 Revisión del usuario y commit
 
 ## 2. Tarjeta
