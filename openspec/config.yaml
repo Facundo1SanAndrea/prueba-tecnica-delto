@@ -1,32 +1,20 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  Prueba técnica de Delto: asistente conversacional para Banco Nimbo (ficticio).
+  Las decisiones del proyecto y las trampas del material están en CLAUDE.md; no duplicarlas acá.
+  Escribir los artefactos en español rioplatense; código e identificadores en inglés.
+  Python + uv. LLM: Claude Haiku con el SDK de Anthropic directo, sin frameworks.
+  El client_id sale de la sesión; nunca es parámetro de una tool.
+  Claude Code implementa y el usuario revisa cada cambio: las tasks deben ser pasos chicos y revisables.
+  Los escenarios WHEN/THEN deben cubrir los casos borde del material cuando apliquen, no solo el caso feliz.
+  Tiempo acotado (entrega el miércoles 9/12): specs concisas, lo simple y defendible.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+rules:
+  proposal:
+    - Incluir una sección "Fuera de alcance".
+  design:
+    - Para cada decisión, listar las alternativas con pros y contras y marcar la elegida.
+  tasks:
+    - Pasos chicos y revisables, agrupados para que cada grupo termine en algo que se pueda probar y commitear.
+    - Incluir tareas de tests con pytest cuando la parte no depende del LLM.

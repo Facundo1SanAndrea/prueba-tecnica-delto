@@ -15,12 +15,36 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 - Después hay una charla de 1 hora para recorrer la solución: el usuario tiene que entender y poder defender cada línea.
 
 ## Cómo trabajar (reglas del usuario, MUY importantes)
-- **El usuario escribe el código.** Claude guía, explica, revisa y sugiere; no escribe la implementación salvo que el usuario lo pida explícitamente.
-- **No dar nada por sentado.** Ante cualquier duda o decisión, preguntar antes de hacer algo.
-- Para cada decisión: presentar **opciones con pros y contras**, recomendar si se pide, y dejar que el usuario elija.
+- **Claude Code escribe el código; el usuario revisa todo.** Después de cada cambio, explicar qué hizo y por qué, para que el usuario pueda revisarlo y defenderlo en la charla.
+- **Las decisiones de diseño siguen siendo del usuario.** Ante cualquier decisión, presentar **opciones con pros y contras**, recomendar si se pide, y esperar su elección. No dar nada por sentado: ante una duda, preguntar antes de hacer.
 - Si hay algo dentro del alcance que el usuario no está viendo, señalarlo y preguntar.
+- Implementar de a un paso del `PLAN.md` (o un change de OpenSpec) por vez y **frenar para que el usuario revise** antes de seguir. Un commit por paso.
+- Si el usuario pregunta "¿por qué hiciste esto?", explicar en detalle: el objetivo es que entienda cada línea.
+- Escribir tests que realmente fallen si se rompe el comportamiento (no tests triviales).
+- Nunca commitear secretos ni API keys (usar `.env` + `.env.example`).
 - Hablar en español (rioplatense). Código en inglés.
-- Seguir `PLAN.md` paso a paso y actualizar los checkboxes y las decisiones a medida que se toman.
+- **Estilo:** Python moderno e idiomático. Módulos planos, type hints, funciones simples antes que clases, sin capas ni patrones heredados de .NET. Formato y lint con `ruff`.
+- **Antes de ejecutar cualquier comando**, mostrar cuáles se van a correr y esperar el OK del usuario.
+- Seguir `PLAN.md` y actualizar los checkboxes y las decisiones a medida que se toman. Anotar el tiempo en el registro de `PLAN.md`.
+
+## Uso de OpenSpec
+- OpenSpec ya está inicializado (`openspec/`). Flujo: `/opsx:explore` → `/opsx:propose` → `/opsx:apply` → `/opsx:archive`.
+- `/opsx:apply` **se puede usar para implementar**, pero revisando cada tarea con el usuario.
+- Cada change agrega una **capacidad** del sistema, descrita con escenarios WHEN/THEN (los casos borde de abajo encajan casi uno a uno).
+- Pasos sin change (no agregan comportamiento): setup (pasos 0-1), pruebas manuales, README y entrega (pasos 9-11).
+- **Decidido: 7 changes, variante intermedia** (agente + terminal juntos; historial aparte, después). En orden:
+
+| # | Change | Capability | Paso del `PLAN.md` |
+|---|---|---|---|
+| 1 | `add-client-accounts` | `client-accounts` | 2 |
+| 2 | `add-faq-search` | `faq-search` | 3 |
+| 3 | `add-sensitive-data-filter` | `sensitive-data-filter` | 4 |
+| 4 | `add-assistant-agent` | `assistant-agent` + `terminal-channel` (historial en memoria) | 5 |
+| 5 | `add-conversation-history` | `conversation-history` (reemplaza la lista en memoria por SQLite) | 6 |
+| 6 | `add-human-escalation` | `human-escalation` | 7 |
+| 7 | `add-telegram-channel` | `telegram-channel` | 8 |
+
+- `openspec/config.yaml` tiene un `context` mínimo (solo restricciones que no se deducen del código; las decisiones de cada feature van en el `design.md` de su change) y rules para `proposal` (fuera de alcance), `design` (alternativas con pros y contras) y `tasks` (pasos chicos y revisables, tests con pytest).
 
 ## Decisiones ya tomadas
 | Tema | Decisión |
@@ -39,6 +63,8 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 | Tests | **pytest** para la parte sin LLM (datos, retriever, filtro) |
 | Extras opcionales de la consigna | Ninguno por ahora (más allá de la derivación mínima) |
 | Idioma | Código en inglés, README en español |
+| Quién escribe el código | **Claude Code escribe, el usuario revisa todo** y decide el diseño |
+| OpenSpec | Opción A: un change por capacidad, acotado (ver "Uso de OpenSpec") |
 
 Alternativas descartadas (para el README): todo el FAQ en el system prompt (no escala); RAG con embeddings (Anthropic no tiene API de embeddings, implicaría otra key o PyTorch, y es sobreingeniería para 4 documentos); LangChain/PydanticAI (más magia y dependencias); web/React (más tiempo de frontend).
 
@@ -52,5 +78,12 @@ Alternativas descartadas (para el README): todo el FAQ en el system prompt (no e
 - Banco de estilo argentino: formatear montos como `$254.300,50` y `USD 1.200,00`.
 - Probar intentos de ver datos de otro cliente y prompt injection.
 
+## Checklist de revisión del usuario (puntos de mayor riesgo)
+- `client_id` sale de la sesión y nunca es parámetro de una tool.
+- El filtro de datos sensibles y sus falsos positivos (DNI, montos).
+- Los tests fallan si se rompe el comportamiento.
+- Sin secretos en el repo ni en el historial de git.
+- El README cuenta con honestidad cómo se usó la IA: Claude Code escribió el código; el usuario tomó las decisiones de diseño y revisó.
+
 ## Estado actual
-Ver `PLAN.md`. Próximo paso: **Paso 0 (preparación)** y después **Paso 1 (setup)**, empezando por preguntar la estructura de carpetas.
+Ver `PLAN.md`. OpenSpec inicializado y estructura de changes decidida (7 changes). Paso 0 hecho salvo la API key (se saca antes del Paso 5; los pasos 1 a 4 no usan el LLM). `openspec/config.yaml` cargado. Pendiente: arrancar el Paso 1 (setup), empezando por preguntar la estructura de carpetas, el tipo de proyecto con uv y la versión de Python. Después, el primer change: `add-client-accounts`.

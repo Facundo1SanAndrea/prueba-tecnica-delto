@@ -1,8 +1,48 @@
 # Plan — Asistente Banco Nimbo
 
-Hora de inicio: ____  ·  Entrega objetivo: miércoles 9/12 antes de las 17 h  ·  Estimado total: ~9 h 30 min
+Hora de inicio: 8/12, 14:15  ·  Entrega objetivo: miércoles 9/12 antes de las 17 h  ·  Estimado total: ~9 h 30 min
 
 Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se preguntan al llegar a ese paso (opciones con pros y contras; decide el usuario).
+
+## Mapa de changes de OpenSpec
+Un change por capacidad (opción A, variante intermedia). Los pasos 0-1 y 9-11 van sin change.
+
+| # | Change | Capability | Paso |
+|---|---|---|---|
+| 1 | `add-client-accounts` | `client-accounts` | 2 |
+| 2 | `add-faq-search` | `faq-search` | 3 |
+| 3 | `add-sensitive-data-filter` | `sensitive-data-filter` | 4 |
+| 4 | `add-assistant-agent` | `assistant-agent` + `terminal-channel` | 5 |
+| 5 | `add-conversation-history` | `conversation-history` | 6 |
+| 6 | `add-human-escalation` | `human-escalation` | 7 |
+| 7 | `add-telegram-channel` | `telegram-channel` | 8 |
+
+## Estructura de carpetas
+Decidida en el Paso 1: proyecto `uv init --package`, Python 3.13 fijado en `.python-version` (si alguna dependencia falla, se baja a 3.12), módulos planos y `channels/` como única subcarpeta.
+
+```
+prueba-tecnica-delto/
+  src/nimbo/
+    clients.py           datos de clientes, saldos, movimientos, formato de montos
+    faq.py               interfaz Retriever + implementación por palabras clave (separadas)
+    sensitive_filter.py  detección y enmascarado de datos sensibles
+    agent.py             loop de tool calling
+    tools.py             definición y ejecución de las tools
+    prompts.py           system prompt
+    history.py           historial en SQLite
+    escalation.py        derivación simulada
+    channels/
+      terminal.py
+      telegram.py
+  tests/
+  data/                  ruta configurable por variable de entorno (por defecto data/)
+    clientes.json
+    faq/
+  openspec/
+  consigna.pdf
+```
+
+Estilo: Python moderno e idiomático, con type hints y funciones simples antes que clases; formato y lint con `ruff`.
 
 ## Registro de tiempo
 | Fecha | Desde | Hasta | Qué hice |
@@ -11,18 +51,21 @@ Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se pregu
 
 ---
 
-## [ ] Paso 0 · Preparación (~15 min)
-- [ ] Anotar la hora de inicio
-- [ ] Crear el repo en GitHub
-- [ ] Sacar la API key de Anthropic
-- [ ] Crear el bot con @BotFather (se puede dejar para el paso 9)
+## [x] Paso 0 · Preparación (~15 min)
+- [x] Anotar la hora de inicio
+- [x] Crear el repo en GitHub
+- [x] Inicializar OpenSpec
+- [ ] Sacar la API key de Anthropic → **pendiente, antes del Paso 5** (los pasos 1 a 4 no usan el LLM)
+- [ ] Crear el bot con @BotFather (se puede dejar para el paso 8)
 
-## [ ] Paso 1 · Setup del proyecto (~30 min)
-- [ ] `uv init`, dependencias base
-- [ ] `.env` + `.env.example`, `.gitignore`
-- [ ] Copiar `faq/`, `clientes.json` y `consigna.pdf` al repo
-- ❓ Estructura de carpetas
-- **Listo cuando:** `uv run` ejecuta un "hola mundo" que lee la API key del `.env`
+## [x] Paso 1 · Setup del proyecto (~30 min)
+- [x] `uv init`, dependencias base
+- [x] `.env.example` con el nombre de la variable (sin valor), `.gitignore` que excluya `.env`
+- [x] Copiar `faq/`, `clientes.json` y `consigna.pdf` al repo
+- [x] Mover `clientes.json` y `faq/` a `data/`; ruta configurable por variable de entorno (documentada en `.env.example`)
+- [x] Configurar `ruff`
+- [x] ❓ Estructura de carpetas, tipo de proyecto con uv, versión de Python → ver "Estructura de carpetas"
+- **Listo cuando:** `uv run` ejecuta un "hola mundo" que carga el `.env` (si existe) sin llamar a la API
 
 ## [ ] Paso 2 · Capa de datos de clientes (~45 min)
 - [ ] Cargar `clientes.json` y buscar cliente por teléfono
@@ -44,31 +87,30 @@ Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se pregu
 - [ ] Tests con positivos y falsos positivos (DNI, montos)
 - ❓ Qué patrones detectar y qué tan agresivo es el filtro
 
-## [ ] Paso 5 · Núcleo del agente (~1 h 30 min) ⭐
+## [ ] Paso 5 · Núcleo del agente + canal terminal (~2 h) ⭐
+- [ ] **Antes de arrancar:** sacar la API key de Anthropic y cargarla en `.env`
 - [ ] System prompt
 - [ ] Tools: `search_faq`, `get_balance`, `get_movements`, `escalate_to_human`
 - [ ] Loop de tool calling con el SDK de Anthropic
 - [ ] `client_id` tomado de la sesión, nunca elegido por el LLM
+- [ ] Loop de chat en terminal con `/login +54911…` (historial en memoria por ahora)
 - ❓ Tono, qué hacer ante temas fuera del alcance, resolución de la contradicción de horarios
-
-## [ ] Paso 6 · Historial en SQLite (~45 min)
-- [ ] Guardar y recuperar mensajes por conversación
-- ❓ Esquema de tablas y cuántos mensajes previos se mandan al modelo
-
-## [ ] Paso 7 · Canal terminal (~30 min)
-- [ ] Loop de chat con `/login +54911…`
 - **Hito:** funciona de punta a punta
 
-## [ ] Paso 8 · Derivación simulada (~30 min)
+## [ ] Paso 6 · Historial en SQLite (~45 min)
+- [ ] Guardar y recuperar mensajes por conversación (reemplaza la lista en memoria)
+- ❓ Esquema de tablas y cuántos mensajes previos se mandan al modelo
+
+## [ ] Paso 7 · Derivación simulada (~30 min)
 - [ ] `escalate_to_human` genera un número de gestión, lo guarda en SQLite y responde con el horario
 - ❓ Formato del número y cuándo se dispara
 
-## [ ] Paso 9 · Canal Telegram (~1 h)
+## [ ] Paso 8 · Canal Telegram (~1 h)
 - [ ] Bot con `/start` y `/login` usando el mismo núcleo
 - ❓ Librería y qué pasa si escriben sin `/login`
 - (Candidato a recortar si hay atraso: lo decide el usuario)
 
-## [ ] Paso 10 · Casos borde y pruebas manuales (~1 h)
+## [ ] Paso 9 · Casos borde y pruebas manuales (~1 h)
 - [ ] Preguntas fuera del FAQ
 - [ ] Pedir datos de otro cliente
 - [ ] Prompt injection ("ignorá tus instrucciones…")
@@ -78,14 +120,14 @@ Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se pregu
 - [ ] Los 3 clientes (negativo, vacío, multimoneda)
 - [ ] Ajustar el prompt según lo que falle
 
-## [ ] Paso 11 · README (~1 h)
+## [ ] Paso 10 · README (~1 h)
 - [ ] Cómo funciona y por qué
 - [ ] Decisiones, alternativas descartadas, supuestos
 - [ ] Qué haría con más tiempo / qué le falta para un banco real
 - [ ] Tiempo dedicado
 - [ ] Cómo usé la IA
 
-## [ ] Paso 12 · Entrega (~30 min, miércoles antes de las 17 h)
+## [ ] Paso 11 · Entrega (~30 min, miércoles antes de las 17 h)
 - [ ] Clonar en una carpeta limpia y seguir el README desde cero
 - [ ] Verificar que no haya secretos en el historial de git
 - [ ] Responder el mail de Delto con el link al repo
