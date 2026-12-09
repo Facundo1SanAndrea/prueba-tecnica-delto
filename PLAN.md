@@ -1,6 +1,6 @@
 # Plan — Asistente Banco Nimbo
 
-Hora de inicio: 8/12, 14:15  ·  Entrega objetivo: jueves 10/12 a la mañana (antes: miércoles 9/12 antes de las 17 h, fecha propia; ver `DECISIONES.md` 1.11)  ·  Estimado total: ~9 h 30 min
+Hora de inicio: 8/12, 14:15  ·  Entrega: cuando estén terminadas las features (ver `DECISIONES.md` 1.11)  ·  Estimado total: ~9 h 30 min
 
 Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se preguntan al llegar a ese paso (opciones con pros y contras; decide el usuario).
 
@@ -8,7 +8,7 @@ Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se pregu
 Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una (artefactos cortos, 2 o 3 grupos, mutación solo para reglas de seguridad):
 1. [x] `add-human-escalation`: derivación a una persona con número de gestión (tickets en SQLite)
 2. [x] `add-unrecognized-movement`: "no reconozco este movimiento", reclamo prioritario con los datos del movimiento
-3. [ ] Resumen de la conversación (enmascarada) para el humano, adjunto al ticket
+3. [x] `add-conversation-summary`: conversación enmascarada para el humano, adjunta al ticket (transcripción en código, no resumen del LLM)
 4. [ ] Medición de conversaciones (métricas en SQLite)
 5. [ ] Alerta de posible estafa (qué la dispara se decide en su explore)
 6. [ ] Resumen del mes
