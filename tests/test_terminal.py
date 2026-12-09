@@ -180,6 +180,7 @@ def test_the_session_lasts_the_whole_chat(monkeypatch, capsys, with_key):
         "escalate_to_human",
         "get_balance",
         "get_movements",
+        "report_unrecognized_movement",
     ]
 
 

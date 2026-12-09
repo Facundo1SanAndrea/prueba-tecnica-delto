@@ -459,3 +459,50 @@ def test_the_confirmation_text_is_fixed():
         "Tu número de gestión es NIM-K7Q4M2. "
         "Con ese número podés seguir tu consulta con el equipo de atención."
     )
+
+
+# --- Unrecognized movement: get_movements, then the report ------------------
+
+LUCIA_ABROAD = "mov-49134d"
+REPORT = ("report_unrecognized_movement", {"movement_id": LUCIA_ABROAD})
+
+
+def _lucia(clients: list[Client]) -> Session:
+    return Session(client=next(c for c in clients if c.id == "c-001"))
+
+
+def test_a_report_after_get_movements_shows_its_confirmation(clients):
+    llm = FakeLLM(
+        [
+            tool_use_response(("get_movements", {})),
+            tool_use_response(REPORT),
+            text_response("Listo, lo reporté."),
+        ]
+    )
+    assistant = _assistant(llm, clients)
+
+    reply = handle_message(assistant, _lucia(clients), "no reconozco la compra en el exterior")
+
+    [number] = _ticket_numbers(assistant)
+    assert reply.ticket_notices == (_notice(number),)
+    # The id the report used came from get_movements in the same turn.
+    assert LUCIA_ABROAD in _all_sent(llm)
+
+
+def test_reporting_the_same_movement_again_shows_no_new_confirmation(clients):
+    llm = FakeLLM(
+        [
+            tool_use_response(REPORT),
+            text_response("Lo reporté."),
+            tool_use_response(REPORT),
+            text_response("Ya estaba reportado."),
+        ]
+    )
+    assistant = _assistant(llm, clients)
+    session = _lucia(clients)
+    handle_message(assistant, session, "no reconozco la compra en el exterior")
+
+    reply = handle_message(assistant, session, "reportala de nuevo")
+
+    assert reply.ticket_notices == ()
+    assert len(_ticket_numbers(assistant)) == 1

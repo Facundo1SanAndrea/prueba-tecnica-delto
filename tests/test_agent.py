@@ -106,7 +106,7 @@ def test_without_a_client_no_account_tools_are_offered(clients):
     assert _tool_names(llm.requests[0]) == ["search_faq", "escalate_to_human"]
 
 
-def test_with_a_client_the_four_tools_are_offered(clients, lucia_session):
+def test_with_a_client_the_five_tools_are_offered(clients, lucia_session):
     llm = FakeLLM([text_response("ok")])
 
     run_turn(_assistant(llm, clients), lucia_session, "hola")
@@ -116,6 +116,7 @@ def test_with_a_client_the_four_tools_are_offered(clients, lucia_session):
         "escalate_to_human",
         "get_balance",
         "get_movements",
+        "report_unrecognized_movement",
     ]
 
 

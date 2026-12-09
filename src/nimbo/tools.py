@@ -21,17 +21,26 @@ from nimbo.clients import (
     Account,
     Client,
     Movement,
+    find_movement,
     format_amount,
     get_movements,
 )
 from nimbo.faq import Retriever
 from nimbo.session import Session
-from nimbo.tickets import ESCALATION_CATEGORIES, PRIORITY_NORMAL, create_ticket
+from nimbo.tickets import (
+    CATEGORY_UNRECOGNIZED_MOVEMENT,
+    ESCALATION_CATEGORIES,
+    PRIORITY_HIGH,
+    PRIORITY_NORMAL,
+    create_ticket,
+    find_ticket,
+)
 
 SEARCH_FAQ = "search_faq"
 GET_BALANCE = "get_balance"
 GET_MOVEMENTS = "get_movements"
 ESCALATE_TO_HUMAN = "escalate_to_human"
+REPORT_UNRECOGNIZED_MOVEMENT = "report_unrecognized_movement"
 
 SEARCH_FAQ_TOOL: ToolParam = {
     "name": SEARCH_FAQ,
@@ -118,6 +127,30 @@ ESCALATE_TO_HUMAN_TOOL: ToolParam = {
     },
 }
 
+REPORT_UNRECOGNIZED_MOVEMENT_TOOL: ToolParam = {
+    "name": REPORT_UNRECOGNIZED_MOVEMENT,
+    "description": (
+        "Reporta un movimiento que el cliente no reconoce: crea un reclamo prioritario para "
+        "que el banco lo revise y devuelve su número de gestión. Si el cliente no reconoce un "
+        "movimiento, llamala enseguida, sin pedir más datos. Recibe solo el id que devuelve "
+        "get_movements: los datos del movimiento y el cliente los toma el sistema."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "movement_id": {
+                "type": "string",
+                "description": "El id del movimiento tal como lo devuelve get_movements.",
+            },
+            "reason": {
+                "type": "string",
+                "description": "Opcional: lo que contó el cliente, en una o dos oraciones.",
+            },
+        },
+        "required": ["movement_id"],
+    },
+}
+
 NO_FAQ_RESULTS = (
     "No se encontró información en el FAQ para esa búsqueda. Si todavía no lo hiciste, "
     "probá una vez más con otras palabras, las que usaría el banco. Si tampoco hay "
@@ -135,6 +168,12 @@ CATEGORY_ERROR = (
     f"category inválido: tiene que ser una de estas: {', '.join(ESCALATION_CATEGORIES)}."
 )
 REASON_ERROR = "reason inválido: tiene que ser un texto con el motivo de la derivación."
+MOVEMENT_ERROR = (
+    "movement_id inválido: no es un movimiento del cliente identificado. Volvé a llamar a "
+    "get_movements y usá el id tal como aparece; si el movimiento no está, ofrecé derivarlo "
+    "con escalate_to_human como reclamo."
+)
+UNRECOGNIZED_MOVEMENT_REASON = "El cliente no reconoce este movimiento."
 UNAVAILABLE_TOOL_ERROR = "La herramienta {name} no está disponible en esta conversación."
 
 
@@ -151,7 +190,7 @@ def tool_definitions(session: Session) -> list[ToolParam]:
     tools = [SEARCH_FAQ_TOOL, ESCALATE_TO_HUMAN_TOOL]
     if session.client is None:
         return tools
-    return [*tools, GET_BALANCE_TOOL, GET_MOVEMENTS_TOOL]
+    return [*tools, GET_BALANCE_TOOL, GET_MOVEMENTS_TOOL, REPORT_UNRECOGNIZED_MOVEMENT_TOOL]
 
 
 def run_tool(
@@ -177,11 +216,19 @@ def run_tool(
     # Account tools are only offered with a client, so session.client is set here.
     if name == GET_BALANCE:
         return _get_balance(session.client)
+    if name == REPORT_UNRECOGNIZED_MOVEMENT:
+        return _report_unrecognized(tool_input, session, db)
     return _get_movements(session.client, tool_input)
 
 
 def open_ticket(
-    session: Session, db: sqlite3.Connection, *, category: str, priority: str, reason: str
+    session: Session,
+    db: sqlite3.Connection,
+    *,
+    category: str,
+    priority: str,
+    reason: str,
+    details: str | None = None,
 ) -> str:
     """Open a ticket for the client of the session and note it for this turn's confirmations.
 
@@ -191,7 +238,12 @@ def open_ticket(
     """
     client_id = session.client.id if session.client is not None else None
     number = create_ticket(
-        db, client_id=client_id, category=category, priority=priority, reason=reason
+        db,
+        client_id=client_id,
+        category=category,
+        priority=priority,
+        reason=reason,
+        details=details,
     )
     session.new_tickets.append(number)
     return number
@@ -238,6 +290,58 @@ def _escalate(
         session, db, category=category, priority=PRIORITY_NORMAL, reason=reason.strip()
     )
     return _json({"ticket_number": session.ticket_number, "already_created": False})
+
+
+def _report_unrecognized(
+    tool_input: Mapping[str, Any], session: Session, db: sqlite3.Connection
+) -> ToolOutcome:
+    # Only offered with a client, so session.client is set here. The movement is
+    # searched among this client's movements only: an id of another client, or
+    # an invented one, is not found and no ticket is stored.
+    client = session.client
+    wanted_id = tool_input.get("movement_id")
+    movement = find_movement(client, wanted_id) if isinstance(wanted_id, str) else None
+    if movement is None:
+        return ToolOutcome(MOVEMENT_ERROR, is_error=True)
+    shown = _movement_json(movement)
+    del shown["id"]  # the LLM already has it; this is what it confirms to the client
+
+    # One ticket per movement, also across runs: an existing one is returned
+    # without open_ticket, so no new confirmation is shown.
+    existing = find_ticket(
+        db, client_id=client.id, category=CATEGORY_UNRECOGNIZED_MOVEMENT, movement_id=movement.id
+    )
+    if existing is not None:
+        return _json({"ticket_number": existing, "already_created": True, "movement": shown})
+
+    reason = tool_input.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        reason = UNRECOGNIZED_MOVEMENT_REASON
+    # Category, priority and details are fixed here, from the bank's data; any
+    # amount, description, client_id or priority in the input is ignored.
+    number = open_ticket(
+        session,
+        db,
+        category=CATEGORY_UNRECOGNIZED_MOVEMENT,
+        priority=PRIORITY_HIGH,
+        reason=reason.strip(),
+        details=_movement_details(movement),
+    )
+    return _json({"ticket_number": number, "already_created": False, "movement": shown})
+
+
+def _movement_details(movement: Movement) -> str:
+    """The movement for the ticket: raw data (ISO date, exact amount), not formatted."""
+    return json.dumps(
+        {
+            "movement_id": movement.id,
+            "date": movement.date.isoformat(),
+            "description": movement.description,
+            "amount": str(movement.amount),
+            "currency": movement.currency,
+        },
+        ensure_ascii=False,
+    )
 
 
 def _get_balance(client: Client) -> ToolOutcome:
@@ -289,6 +393,7 @@ def _account_json(account: Account) -> dict[str, str]:
 
 def _movement_json(movement: Movement) -> dict[str, str]:
     return {
+        "id": movement.id,
         "date": format_date(movement.date),
         "description": movement.description,
         "amount": format_amount(movement.amount, movement.currency),

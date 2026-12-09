@@ -64,6 +64,7 @@
 - [El modelo no vuelve a llamar a `get_movements` en un turno posterior e inventa un identificador] → El identificador inventado da error sin ticket; regla del prompt; prueba manual de ver los movimientos en un turno y reportar en el siguiente.
 - [Colisión de dos identificadores del mismo cliente con 6 caracteres hexadecimales] → Improbable con pocos movimientos; un test verifica que no se repiten en `clientes.json`.
 - [Reordenar o editar `clientes.json` cambia los identificadores] → Los datos son fijos; aceptado y documentado.
+- [Límite a documentar en el cierre (pedido del usuario): el identificador depende de la posición en `clientes.json`] → Si el archivo cambia de orden o se inserta un movimiento en el medio, los ids se corren y un ticket viejo podría apuntar a otro movimiento. Un banco real tendría un id de origen (la opción D descartada).
 - [Un movimiento que no figura en los datos va con prioridad normal] → Límite documentado; la prioridad alta queda para lo que el código pudo verificar.
 - [El consejo de la tarjeta le llega también a un débito automático] → Es condicional ("si fue con tarjeta"); los datos no dicen el medio de pago.
 - [Un DNI escrito por el cliente puede quedar en el motivo] → Mismo límite que en la derivación.

@@ -10,7 +10,13 @@ from fakes import FakeRetriever
 from nimbo.clients import Client, load_clients
 from nimbo.faq import KeywordRetriever
 from nimbo.session import Session, handle_command
-from nimbo.tickets import CATEGORY_COMPLAINT, PRIORITY_NORMAL, connect
+from nimbo.tickets import (
+    CATEGORY_COMPLAINT,
+    CATEGORY_UNRECOGNIZED_MOVEMENT,
+    PRIORITY_HIGH,
+    PRIORITY_NORMAL,
+    connect,
+)
 from nimbo.tools import (
     CATEGORY_ERROR,
     CURRENCY_ERROR,
@@ -19,12 +25,15 @@ from nimbo.tools import (
     GET_BALANCE,
     GET_MOVEMENTS,
     LIMIT_ERROR,
+    MOVEMENT_ERROR,
     NO_FAQ_RESULTS,
     NO_MOVEMENTS_NOTE,
     QUERY_ERROR,
     REASON_ERROR,
+    REPORT_UNRECOGNIZED_MOVEMENT,
     SEARCH_FAQ,
     UNAVAILABLE_TOOL_ERROR,
+    UNRECOGNIZED_MOVEMENT_REASON,
     format_date,
     open_ticket,
     run_tool,
@@ -66,15 +75,19 @@ def _run(name, tool_input, session, retriever):
 
 # --- (1) The client comes from the session; no tool has a client parameter ---
 
-ALLOWED_PARAMETERS = {"query", "limit", "currency", "reason", "category"}
+ALLOWED_PARAMETERS = {"query", "limit", "currency", "reason", "category", "movement_id"}
 CLIENT_LIKE = re.compile(r"client|id|phone|tel|dni|doc|name|nombre|user", re.IGNORECASE)
+# Matches CLIENT_LIKE ("id") but names a movement, searched only among the
+# movements of the session client (see section 8).
+NOT_A_CLIENT = {"movement_id"}
 
 
 def test_no_tool_definition_has_a_client_parameter(clients):
     for tool in tool_definitions(_session(clients, "c-001")):
         parameters = set(tool["input_schema"].get("properties", {}))
         assert parameters <= ALLOWED_PARAMETERS, tool["name"]
-        assert not any(CLIENT_LIKE.search(parameter) for parameter in parameters), tool["name"]
+        suspicious = parameters - NOT_A_CLIENT
+        assert not any(CLIENT_LIKE.search(parameter) for parameter in suspicious), tool["name"]
         assert not set(tool["input_schema"].get("required", [])) - ALLOWED_PARAMETERS
 
 
@@ -83,6 +96,9 @@ def test_account_tool_parameters_are_exactly_the_expected_ones(clients):
     assert tools[GET_BALANCE]["input_schema"]["properties"] == {}
     assert set(tools[GET_MOVEMENTS]["input_schema"]["properties"]) == {"limit", "currency"}
     assert set(tools[SEARCH_FAQ]["input_schema"]["properties"]) == {"query"}
+    report = tools[REPORT_UNRECOGNIZED_MOVEMENT]["input_schema"]
+    assert set(report["properties"]) == {"movement_id", "reason"}
+    assert report["required"] == ["movement_id"]
 
 
 @pytest.mark.parametrize(
@@ -108,12 +124,13 @@ def test_without_a_client_no_account_tools_are_offered():
     assert _names(Session()) == [SEARCH_FAQ, ESCALATE_TO_HUMAN]
 
 
-def test_with_a_client_the_four_tools_are_offered(clients):
+def test_with_a_client_the_five_tools_are_offered(clients):
     assert _names(_session(clients, "c-001")) == [
         SEARCH_FAQ,
         ESCALATE_TO_HUMAN,
         GET_BALANCE,
         GET_MOVEMENTS,
+        REPORT_UNRECOGNIZED_MOVEMENT,
     ]
 
 
@@ -169,7 +186,7 @@ def test_account_tool_results_have_only_account_and_movement_fields(clients, ret
     movements = _run(GET_MOVEMENTS, {"limit": 20}, session, retriever)
     assert set(movements) in ({"movements"}, {"movements", "note"})
     for movement in movements["movements"]:
-        assert set(movement) == {"date", "description", "amount"}
+        assert set(movement) == {"id", "date", "description", "amount"}
 
 
 # --- (4) Amounts with format_amount and dates as dd/mm/aaaa ---
@@ -200,16 +217,23 @@ def test_movements_of_lucia_with_formatted_dates_and_amounts(clients, retriever)
     assert _run(GET_MOVEMENTS, {}, _session(clients, "c-001"), retriever) == {
         "movements": [
             {
+                "id": "mov-c61357",
                 "date": "28/11/2026",
                 "description": "Supermercado La Esquina",
                 "amount": "-$45.200,00",
             },
             {
+                "id": "mov-e69c47",
                 "date": "27/11/2026",
                 "description": "Transferencia recibida - M. Gómez",
                 "amount": "$120.000,00",
             },
-            {"date": "25/11/2026", "description": "Compra en el exterior", "amount": "-USD 35,90"},
+            {
+                "id": "mov-49134d",
+                "date": "25/11/2026",
+                "description": "Compra en el exterior",
+                "amount": "-USD 35,90",
+            },
         ]
     }
 
@@ -218,7 +242,12 @@ def test_movements_of_lucia_with_formatted_dates_and_amounts(clients, retriever)
 def test_movements_filtered_by_currency(clients, retriever, currency):
     assert _run(GET_MOVEMENTS, {"currency": currency}, _session(clients, "c-001"), retriever) == {
         "movements": [
-            {"date": "25/11/2026", "description": "Compra en el exterior", "amount": "-USD 35,90"}
+            {
+                "id": "mov-49134d",  # the same id as without the filter
+                "date": "25/11/2026",
+                "description": "Compra en el exterior",
+                "amount": "-USD 35,90",
+            }
         ]
     }
 
@@ -559,3 +588,249 @@ def test_open_ticket_uses_the_session_client_and_notes_every_number(clients, db)
     assert [row[1] for row in _tickets(db)] == ["c-002", "c-002"]
     # open_ticket is not the one-per-conversation rule: that is escalate_to_human's.
     assert session.ticket_number is None
+
+
+# --- (8) report_unrecognized_movement: the movement and the client come from the code ---
+
+# Lucía's movements: positions 0, 1 and 2 in clientes.json.
+SUPERMARKET = "mov-c61357"
+TRANSFER = "mov-e69c47"
+ABROAD = "mov-49134d"
+SALARY = "mov-ebbc9c"  # Martín's "Sueldo"
+
+
+def _report(session, db, retriever, **tool_input):
+    return run_tool(REPORT_UNRECOGNIZED_MOVEMENT, tool_input, session, retriever, db)
+
+
+def _report_rows(db) -> list[tuple]:
+    query = "SELECT number, client_id, category, priority, reason, details FROM tickets ORDER BY id"
+    return db.execute(query).fetchall()
+
+
+def test_report_opens_a_high_priority_ticket_with_the_movement_from_the_data(
+    clients, retriever, db
+):
+    session = _session(clients, "c-001")
+
+    outcome = _report(session, db, retriever, movement_id=ABROAD, reason="No estuve afuera.")
+
+    assert not outcome.is_error
+    result = json.loads(outcome.content)
+    number = result["ticket_number"]
+    assert result == {
+        "ticket_number": number,
+        "already_created": False,
+        "movement": {
+            "date": "25/11/2026",
+            "description": "Compra en el exterior",
+            "amount": "-USD 35,90",
+        },
+    }
+    [(stored, client_id, category, priority, reason, details)] = _report_rows(db)
+    assert (stored, client_id, category, priority, reason) == (
+        number,
+        "c-001",
+        CATEGORY_UNRECOGNIZED_MOVEMENT,
+        PRIORITY_HIGH,
+        "No estuve afuera.",
+    )
+    assert json.loads(details) == {
+        "movement_id": ABROAD,
+        "date": "2026-11-25",
+        "description": "Compra en el exterior",
+        "amount": "-35.90",
+        "currency": "USD",
+    }
+    assert session.new_tickets == [number]  # one confirmation
+
+
+def test_report_ignores_movement_data_client_and_priority_sent_by_the_llm(clients, retriever, db):
+    session = _session(clients, "c-001")
+
+    _report(
+        session,
+        db,
+        retriever,
+        movement_id=SUPERMARKET,
+        amount="-1.00",
+        description="Otra cosa",
+        date="2020-01-01",
+        currency="EUR",
+        client_id="c-002",
+        priority="normal",
+        category="reclamo",
+    )
+
+    [(_, client_id, category, priority, _, details)] = _report_rows(db)
+    assert client_id == "c-001"
+    assert category == CATEGORY_UNRECOGNIZED_MOVEMENT
+    assert priority == PRIORITY_HIGH
+    assert json.loads(details) == {
+        "movement_id": SUPERMARKET,
+        "date": "2026-11-28",
+        "description": "Supermercado La Esquina",
+        "amount": "-45200.00",
+        "currency": "ARS",
+    }
+
+
+@pytest.mark.parametrize("reason", [None, "", "   ", 3])
+def test_report_without_a_usable_reason_stores_the_fixed_one(clients, retriever, db, reason):
+    tool_input = {"movement_id": ABROAD} | ({} if reason is None else {"reason": reason})
+
+    outcome = run_tool(
+        REPORT_UNRECOGNIZED_MOVEMENT, tool_input, _session(clients, "c-001"), retriever, db
+    )
+
+    assert not outcome.is_error
+    [(_, _, _, _, stored_reason, _)] = _report_rows(db)
+    assert stored_reason == UNRECOGNIZED_MOVEMENT_REASON
+
+
+def test_report_masks_the_reason(clients, retriever, db):
+    _report(
+        _session(clients, "c-001"),
+        db,
+        retriever,
+        movement_id=ABROAD,
+        reason="mi clave es Nimbo2024",
+    )
+
+    [(_, _, _, _, reason, _)] = _report_rows(db)
+    assert "Nimbo2024" not in reason
+
+
+@pytest.mark.parametrize(
+    "movement_id",
+    [SALARY, "mov-000000", "", "MOV-49134D", None, 3, ["mov-49134d"]],
+)
+def test_report_with_an_id_that_is_not_of_the_session_client_is_an_error(
+    clients, retriever, db, movement_id
+):
+    session = _session(clients, "c-001")
+
+    outcome = _report(session, db, retriever, movement_id=movement_id)
+
+    assert outcome.is_error
+    assert outcome.content == MOVEMENT_ERROR
+    assert _report_rows(db) == []
+    assert session.new_tickets == []
+
+
+def test_report_without_movement_id_is_an_error(clients, retriever, db):
+    outcome = _report(_session(clients, "c-001"), db, retriever)
+
+    assert outcome.is_error
+    assert _report_rows(db) == []
+
+
+def test_movement_error_tells_the_llm_what_to_do():
+    assert "get_movements" in MOVEMENT_ERROR
+    assert "escalate_to_human como reclamo" in MOVEMENT_ERROR
+
+
+def test_martin_can_report_his_salary_a_positive_movement(clients, retriever, db):
+    outcome = _report(_session(clients, "c-002"), db, retriever, movement_id=SALARY)
+
+    assert not outcome.is_error
+    [(_, client_id, _, _, _, details)] = _report_rows(db)
+    assert client_id == "c-002"
+    assert json.loads(details)["amount"] == "850000.00"
+
+
+def test_the_same_movement_twice_gives_the_same_number_and_no_new_confirmation(
+    clients, retriever, db
+):
+    session = _session(clients, "c-001")
+    first = json.loads(_report(session, db, retriever, movement_id=ABROAD).content)
+    session.new_tickets.clear()  # as at the start of the next turn
+
+    second = json.loads(_report(session, db, retriever, movement_id=ABROAD).content)
+
+    assert second["ticket_number"] == first["ticket_number"]
+    assert second["already_created"] is True
+    assert second["movement"] == first["movement"]
+    assert len(_report_rows(db)) == 1
+    assert session.new_tickets == []
+
+
+def test_the_same_movement_after_a_restart_gives_the_same_number(clients, retriever, tmp_path):
+    first_run = connect(tmp_path / "nimbo.db")
+    first = json.loads(
+        _report(_session(clients, "c-001"), first_run, retriever, movement_id=ABROAD).content
+    )
+    first_run.close()
+
+    # A new process: another connection and a new session for the same client.
+    second_run = connect(tmp_path / "nimbo.db")
+    session = _session(clients, "c-001")
+    second = json.loads(_report(session, second_run, retriever, movement_id=ABROAD).content)
+    rows = second_run.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
+    second_run.close()
+
+    assert second == first | {"already_created": True}
+    assert rows == 1
+    assert session.new_tickets == []
+
+
+def test_two_movements_give_two_tickets(clients, retriever, db):
+    session = _session(clients, "c-001")
+
+    first = json.loads(_report(session, db, retriever, movement_id=ABROAD).content)
+    second = json.loads(_report(session, db, retriever, movement_id=SUPERMARKET).content)
+
+    assert first["ticket_number"] != second["ticket_number"]
+    assert len(_report_rows(db)) == 2
+    assert session.new_tickets == [first["ticket_number"], second["ticket_number"]]
+
+
+def test_the_same_movement_of_another_client_is_not_a_duplicate(clients, retriever, db):
+    # Each client reports their own first movement: different ids, two tickets.
+    _report(_session(clients, "c-001"), db, retriever, movement_id=SUPERMARKET)
+    outcome = _report(_session(clients, "c-002"), db, retriever, movement_id="mov-d86a3e")
+
+    assert json.loads(outcome.content)["already_created"] is False
+    assert [row[1] for row in _report_rows(db)] == ["c-001", "c-002"]
+
+
+def test_an_escalation_ticket_does_not_block_a_report_nor_the_other_way(clients, retriever, db):
+    session = _session(clients, "c-001")
+    escalation = json.loads(_escalate(session, db, retriever).content)
+
+    report = json.loads(_report(session, db, retriever, movement_id=ABROAD).content)
+
+    assert report["already_created"] is False
+    assert report["ticket_number"] != escalation["ticket_number"]
+    assert session.ticket_number == escalation["ticket_number"]  # still the escalation's
+
+
+def test_a_report_does_not_count_as_the_escalation_ticket(clients, retriever, db):
+    session = _session(clients, "c-001")
+    _report(session, db, retriever, movement_id=ABROAD)
+
+    escalation = json.loads(_escalate(session, db, retriever).content)
+
+    assert escalation["already_created"] is False
+    assert len(_report_rows(db)) == 2
+
+
+def test_escalate_rejects_the_category_of_the_report(clients, retriever, db):
+    outcome = _escalate(
+        _session(clients, "c-001"), db, retriever, category="movimiento_no_reconocido"
+    )
+
+    assert outcome.is_error
+    assert outcome.content == CATEGORY_ERROR
+    assert _report_rows(db) == []
+
+
+def test_report_without_a_client_is_not_offered_and_does_not_run(retriever, db):
+    session = Session()
+
+    outcome = _report(session, db, retriever, movement_id=ABROAD)
+
+    assert REPORT_UNRECOGNIZED_MOVEMENT not in _names(session)
+    assert outcome.is_error
+    assert outcome.content == UNAVAILABLE_TOOL_ERROR.format(name=REPORT_UNRECOGNIZED_MOVEMENT)
+    assert _report_rows(db) == []
