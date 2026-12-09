@@ -12,6 +12,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 DATA_DIR_ENV_VAR = "NIMBO_DATA_DIR"
 DEFAULT_DATA_DIR = "data"
+DB_PATH_ENV_VAR = "NIMBO_DB_PATH"
+DEFAULT_DB_PATH = "nimbo.db"
 
 
 def load_env() -> None:
@@ -30,7 +32,20 @@ def data_dir() -> Path:
     the repo root, not the current working directory, so the app finds its
     data no matter which folder it is run from.
     """
-    path = Path(os.environ.get(DATA_DIR_ENV_VAR) or DEFAULT_DATA_DIR)
+    return _path_from_env(DATA_DIR_ENV_VAR, DEFAULT_DATA_DIR)
+
+
+def db_path() -> Path:
+    """Return the SQLite file that holds the tickets.
+
+    Same rules as data_dir(): read on every call, and a relative path is
+    resolved against the repo root.
+    """
+    return _path_from_env(DB_PATH_ENV_VAR, DEFAULT_DB_PATH)
+
+
+def _path_from_env(env_var: str, default: str) -> Path:
+    path = Path(os.environ.get(env_var) or default)
     if path.is_absolute():
         return path
     return PROJECT_ROOT / path
