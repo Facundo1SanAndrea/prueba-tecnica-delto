@@ -49,6 +49,9 @@
 ### 4. Códigos
 - **Elegida: D1 con ventana de 5 palabras, y C1.** Una palabra de contexto (cvv, cvc, codigo, token, sms, pin, clave) y, entre las 5 palabras siguientes y sin cruzar `.`, `?` o `!`, un número de 3 a 8 dígitos. "Palabra" es una secuencia sin espacios. El número tiene bordes: no está pegado a letras ni a dígitos, ni forma parte de un monto con separadores (no hay `.` o `,` seguidos de dígitos a sus costados). Se enmascara solo el número.
   - Pros: cubre "mi cvv es 123", "el código del sms es 482913" y "el cvv de mi tarjeta es 123" (5.ª palabra); la puntuación evita tomar un número de otra oración.
+  - **Todos los números de la ventana** se enmascaran ("el código es 123 o 456"), y **las ventanas se pueden superponer**: la búsqueda consume solo la palabra de contexto y mira la ventana hacia adelante sin consumirla; así, en "el cvv es 123 y el pin es 4567", "pin" (que está dentro de la ventana de "cvv") abre su propia ventana. Se juntan las posiciones de todos los números y se reemplazan al final, de derecha a izquierda, para que los reemplazos no corran las posiciones pendientes.
+  - Una palabra de contexto precedida por `[` no cuenta: las máscaras `[CÓDIGO OCULTO]` y `[CLAVE OCULTA]` contienen "CÓDIGO" y "CLAVE".
+  - **Plural opcional** para codigo, token, pin y clave (agregado en la revisión del grupo 4): "los códigos son 1234 y 5678" enmascara los dos. cvv, cvc y sms quedan sin plural.
   - Contras: "el pin lo cambié hace 120 días" se enmascara (falso positivo aceptado, con test); "mi código de gestión es 12345" se enmascara (se evita con el formato del número de gestión, pendiente de `add-human-escalation`).
 - **Criterio:** enmascarar de más es barato y dejar pasar un dato no. Por eso la ventana pasó de 3 a 5 palabras al revisar la propuesta.
 - Ventana de 3 palabras. Pros: menos falsos positivos. Contras: deja pasar "el cvv de mi tarjeta es 123".
@@ -88,6 +91,8 @@
 - [Tarjeta mal tipeada (no pasa Luhn) o con agrupaciones raras no se enmascara] → Costo aceptado de la decisión 1 de 1.23; la advertencia del prompt sigue como segunda barrera.
 - [Códigos que se escapan: un número a 6 palabras o más de la palabra de contexto ("el pin lo cambié hace más de 120 días")] → Límite de la ventana de 5 palabras, documentado con test; agrandarla suma falsos positivos con montos y cantidades.
 - [Números que no son códigos se enmascaran dentro de la ventana: "el pin lo cambié hace 120 días"] → Falso positivo aceptado con test: el LLM pierde un número que casi nunca necesita para responder.
+- [Un año cerca de una palabra de contexto se enmascara: "el token vence en 2027"] → Falso positivo aceptado, mismo criterio: el año tiene 4 dígitos y no se distingue de un código.
+- [Un código escrito con punto o coma se toma como monto y pasa: "mi pin es 1.234"] → Límite aceptado: los bordes de monto son los que evitan enmascarar "$1.500" y "250,50"; un PIN casi nunca se escribe con separador de miles.
 - [Claves que se escapan: más de 3 palabras antes del conector ("mi clave de la app nueva es Nimbo2024"), sin conector ("clave Nimbo2024") y claves con espacios] → Límite de K1, documentado con test. La advertencia del prompt sigue como segunda barrera.
 - ["mi clave es incorrecta", "la clave de home banking es incorrecta" y frases parecidas ("la clave del cajero no es la misma") se enmascaran] → Falsos positivos aceptados; los dos primeros con test. El LLM pierde una palabra, pero la pregunta se entiende por contexto.
 - ["mi código de gestión es 12345" se enmascara] → Se evita con el formato del número de gestión (`add-human-escalation`).

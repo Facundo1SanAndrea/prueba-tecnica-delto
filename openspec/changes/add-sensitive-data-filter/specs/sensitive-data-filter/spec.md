@@ -14,8 +14,8 @@ El sistema SHALL recibir el texto que escribió el cliente y devolver el texto e
 - **THEN** el texto vuelve sin cambios y el conjunto de tipos está vacío
 
 #### Scenario: Filtrar dos veces da lo mismo
-- **WHEN** se filtra un texto que ya pasó por el filtro, con una tarjeta, un código y una clave ya enmascarados
-- **THEN** el texto y el conjunto de tipos no cambian; en particular, `[CLAVE OCULTA]` después de "mi clave es" no se toma como una clave
+- **WHEN** se filtra dos veces "mi tarjeta es 4111 1111 1111 1111, mi clave es Nimbo2024 y el cvv es 123 y después pagué 1500 pesos"
+- **THEN** la segunda pasada devuelve el mismo texto que la primera: ni `[CLAVE OCULTA]` se toma como clave ni "CÓDIGO" o "CLAVE" de una máscara cuentan como palabras de contexto (el 1500 queda)
 
 ### Requirement: Número de tarjeta
 El sistema SHALL enmascarar como tarjeta 13 a 19 dígitos que pasen Luhn, pegados o en grupos 4-4-4-4 (más un grupo final opcional de 1 a 3) o 4-6-5 separados por espacio o guion, sin dígitos pegados antes ni después. Precedidos por "+" SHALL tomarse como teléfono. Si un 4-4-4-4 con grupo final no pasa Luhn pero sus 16 primeros dígitos sí, SHALL enmascararse solo la tarjeta.
@@ -104,7 +104,7 @@ El sistema SHALL enmascarar como clave la palabra que sigue a un conector ("es",
 - **THEN** el texto no cambia
 
 ### Requirement: Códigos con contexto
-El sistema SHALL enmascarar como código un número de 3 a 8 dígitos cuando aparece entre las 5 palabras siguientes de una palabra de contexto, sin que haya un `.`, `?` o `!` en el medio. Las palabras de contexto SHALL ser cvv, cvc, codigo, token, sms, pin y clave, sin importar tildes ni mayúsculas. El número no SHALL estar pegado a letras ni a otros dígitos, ni ser parte de un monto con separadores ("1.500"). Sin palabra de contexto, ningún número SHALL enmascararse como código.
+El sistema SHALL enmascarar como código cada número de 3 a 8 dígitos entre las 5 palabras siguientes a una palabra de contexto (cvv, cvc, sms; codigo, token, pin, clave y sus plurales; sin importar tildes ni mayúsculas), sin cruzar `.`, `?` o `!`. El número no SHALL estar pegado a letras ni dígitos ni ser parte de un monto ("1.500"). Una palabra de contexto dentro de una máscara no SHALL contar.
 
 #### Scenario: CVV
 - **WHEN** el cliente escribe "mi cvv es 123"
@@ -124,11 +124,27 @@ El sistema SHALL enmascarar como código un número de 3 a 8 dígitos cuando apa
 
 #### Scenario: Falso positivo aceptado en la ventana
 - **WHEN** el cliente escribe "el pin lo cambié hace 120 días"
-- **THEN** queda "el pin lo cambié hace [CÓDIGO OCULTO] días" (falso positivo documentado: el número está en la 5.ª palabra)
+- **THEN** queda "el pin lo cambié hace [CÓDIGO OCULTO] días" (falso positivo documentado: el número está en la 4.ª palabra)
 
 #### Scenario: Número fuera de la ventana
 - **WHEN** el cliente escribe "el pin lo cambié hace más de 120 días"
 - **THEN** el texto no cambia (el número está en la 6.ª palabra)
+
+#### Scenario: Palabra de contexto en plural
+- **WHEN** el cliente escribe "los códigos son 1234 y 5678"
+- **THEN** queda "los códigos son [CÓDIGO OCULTO] y [CÓDIGO OCULTO]"
+
+#### Scenario: Varios números en la ventana
+- **WHEN** el cliente escribe "el código es 123 o 456"
+- **THEN** queda "el código es [CÓDIGO OCULTO] o [CÓDIGO OCULTO]"
+
+#### Scenario: Ventanas que se superponen
+- **WHEN** el cliente escribe "el cvv es 123 y el pin es 4567"
+- **THEN** queda "el cvv es [CÓDIGO OCULTO] y el pin es [CÓDIGO OCULTO]"
+
+#### Scenario: Palabra de contexto dentro de una máscara
+- **WHEN** el cliente escribe "mi clave es Nimbo2024 y después pagué 1500 pesos"
+- **THEN** queda "mi clave es [CLAVE OCULTA] y después pagué 1500 pesos": la palabra "CLAVE" de la máscara no cuenta como palabra de contexto
 
 #### Scenario: La puntuación corta la ventana
 - **WHEN** el cliente escribe "¿cuál es mi clave? tengo 1500 pesos"

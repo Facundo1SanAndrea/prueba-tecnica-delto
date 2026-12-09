@@ -46,6 +46,37 @@ _PASSWORD = re.compile(
     re.VERBOSE | re.IGNORECASE,
 )
 
+CODE_MASK = "[CÓDIGO OCULTO]"
+
+# A context word and its window: the (up to) 5 words after it. The window is read in a
+# lookahead, so only the context word is consumed and a context word inside the window
+# ("el cvv es 123 y el pin es 4567") opens its own window too.
+_CODE_CONTEXT = re.compile(
+    r"""
+    (?<!\[)                                  # not the word inside a mask already in place
+    \b(?:cvv|cvc|sms|(?:c[oó]digo|token|pin|clave)s?)   # optional plural: "los códigos son ..."
+    (?=
+        (?P<window>
+            (?:
+                [\s,;:=]+                    # separator before each word
+                (?:[^\s.?!]|\.(?=\d))+       # a word; a . ? ! ends it, but not the dot of 1.500
+            ){1,5}
+        )
+    )
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+# A code inside the window: 3 to 8 digits, as a whole word, and not part of an amount.
+_CODE_NUMBER = re.compile(
+    r"""
+    (?<!\w)(?<!\d[.,])                       # left border: no letter or digit, no "1." or "1,"
+    \d{3,8}
+    (?!\w)(?![.,]\d)                         # right border: no letter or digit, no ".5" or ",5"
+    """,
+    re.VERBOSE,
+)
+
 
 class SensitiveKind(StrEnum):
     CARD = "card"
@@ -64,6 +95,7 @@ def mask_sensitive(text: str) -> FilterResult:
     found: set[SensitiveKind] = set()
     text = _CARD.sub(lambda match: _mask_card(match, found), text)
     text = _PASSWORD.sub(lambda match: _mask_password(match, found), text)
+    text = _mask_codes(text, found)
     return FilterResult(text=text, found=frozenset(found))
 
 
@@ -88,6 +120,25 @@ def _mask_card(match: re.Match[str], found: set[SensitiveKind]) -> str:
 def _mask_password(match: re.Match[str], found: set[SensitiveKind]) -> str:
     found.add(SensitiveKind.PASSWORD)
     return match.group("prefix") + PASSWORD_MASK
+
+
+def _mask_codes(text: str, found: set[SensitiveKind]) -> str:
+    """Mask every code number inside the window of a context word.
+
+    Windows can overlap, so the positions of the numbers are collected from all of them
+    first (a set, so a number seen by two windows counts once) and replaced at the end,
+    from right to left, so each replacement does not move the positions still pending.
+    """
+    spans: set[tuple[int, int]] = set()
+    for context in _CODE_CONTEXT.finditer(text):
+        offset = context.start("window")
+        for number in _CODE_NUMBER.finditer(context.group("window")):
+            spans.add((offset + number.start(), offset + number.end()))
+    for start, end in sorted(spans, reverse=True):
+        text = text[:start] + CODE_MASK + text[end:]
+    if spans:
+        found.add(SensitiveKind.CODE)
+    return text
 
 
 def _passes_luhn(digits: str) -> bool:

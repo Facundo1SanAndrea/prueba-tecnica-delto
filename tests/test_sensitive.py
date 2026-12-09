@@ -186,3 +186,92 @@ def test_masking_a_password_twice_changes_nothing() -> None:
 
     assert once.text == "mi clave es [CLAVE OCULTA] y no es fácil"
     assert mask_sensitive(once.text).text == once.text
+
+
+# --- Codes ---
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mi cvv es 123", "mi cvv es [CÓDIGO OCULTO]"),
+        ("el código del sms es 482913", "el código del sms es [CÓDIGO OCULTO]"),
+        ("me llegó el CODIGO 4829", "me llegó el CODIGO [CÓDIGO OCULTO]"),
+        ("el token es 12345678", "el token es [CÓDIGO OCULTO]"),  # 8 digits, the maximum
+        ("cvc: 123", "cvc: [CÓDIGO OCULTO]"),
+        ("pin=1234", "pin=[CÓDIGO OCULTO]"),
+        ("mi cvv es 123.", "mi cvv es [CÓDIGO OCULTO]."),  # the final dot is not part of it
+        # 5th word after the context word: the edge of the window.
+        ("el CVV de mi tarjeta es 123", "el CVV de mi tarjeta es [CÓDIGO OCULTO]"),
+        # Documented false positive: masking too much is cheap, letting a code through is not.
+        ("el pin lo cambié hace 120 días", "el pin lo cambié hace [CÓDIGO OCULTO] días"),
+        # Every number in the window is masked.
+        ("el código es 123 o 456", "el código es [CÓDIGO OCULTO] o [CÓDIGO OCULTO]"),
+        # Context words with an optional plural (códigos, tokens, pins, claves).
+        ("los códigos son 1234 y 5678", "los códigos son [CÓDIGO OCULTO] y [CÓDIGO OCULTO]"),
+        # "pin" is inside the window of "cvv" and still opens its own window.
+        ("el cvv es 123 y el pin es 4567", "el cvv es [CÓDIGO OCULTO] y el pin es [CÓDIGO OCULTO]"),
+        # The dot of "10.30" (between digits) does not end the window: 4829 is the 5th word.
+        ("el sms de las 10.30 decía 4829", "el sms de las 10.30 decía [CÓDIGO OCULTO]"),
+        # No connector after "clave", so it is not a password: the code rule takes it.
+        ("la clave del token 482913", "la clave del token [CÓDIGO OCULTO]"),
+    ],
+)
+def test_codes_are_masked(text: str, expected: str) -> None:
+    assert mask_sensitive(text) == FilterResult(
+        text=expected, found=frozenset({SensitiveKind.CODE})
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "el pin lo cambié hace más de 120 días",  # 6th word: outside the window
+        "¿cuál es mi clave? tengo 1500 pesos",  # the window does not cross a "?"
+        "olvidé el token. Pagué 1500 pesos",  # ... nor a "."
+        # The same, with the punctuation further inside the window, not glued to the
+        # context word (there the separator alone already stops it).
+        "el token llegó tarde. Pagué 1500 pesos",
+        "el pin no anda? Pagué 1500 pesos",
+        "el token me cobró $1.500",  # part of an amount (left side)
+        "el token cuesta 250,50",  # part of an amount (right side)
+        "mi cvv es 12",  # 2 digits: too short
+        "mi cvv es 123456789",  # 9 digits: too long
+        "el token es abc123",  # glued to letters
+        "el token es 123abc",
+        "el cónclave de 2025 fue largo",  # "clave" inside another word
+        "mostrame los últimos 10 movimientos",
+        "mi DNI es 30123456",
+        "transferí 1200 pesos",
+        "el número de gestión es 12345",  # "número" is not a context word
+    ],
+)
+def test_numbers_that_are_not_codes_are_kept(text: str) -> None:
+    assert mask_sensitive(text) == FilterResult(text=text, found=frozenset())
+
+
+def test_a_context_word_inside_a_mask_does_not_count() -> None:
+    # "1500" is the 5th word after the "CLAVE" of the mask, but the 6th after the real "clave".
+    result = mask_sensitive("mi clave es Nimbo2024 y después pagué 1500 pesos")
+
+    assert result == FilterResult(
+        text="mi clave es [CLAVE OCULTA] y después pagué 1500 pesos",
+        found=frozenset({SensitiveKind.PASSWORD}),
+    )
+
+
+def test_masking_card_password_and_code_twice_changes_nothing() -> None:
+    once = mask_sensitive(
+        "mi tarjeta es 4111 1111 1111 1111, mi clave es Nimbo2024 "
+        "y el cvv es 123 y después pagué 1500 pesos"
+    )
+
+    assert once == FilterResult(
+        text=(
+            "mi tarjeta es [TARJETA OCULTA], mi clave es [CLAVE OCULTA] "
+            "y el cvv es [CÓDIGO OCULTO] y después pagué 1500 pesos"
+        ),
+        found=frozenset({SensitiveKind.CARD, SensitiveKind.PASSWORD, SensitiveKind.CODE}),
+    )
+    # On the second pass "CÓDIGO" of the mask is 5 words away from 1500: it must not count.
+    assert mask_sensitive(once.text).text == once.text
