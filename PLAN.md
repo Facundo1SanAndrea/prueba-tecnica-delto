@@ -7,7 +7,7 @@ Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se pregu
 ## Cambio de alcance (miércoles 9/12, después del Paso 5)
 Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una (artefactos cortos, 2 o 3 grupos, mutación solo para reglas de seguridad):
 1. [x] `add-human-escalation`: derivación a una persona con número de gestión (tickets en SQLite)
-2. [ ] "No reconozco este movimiento": reclamo prioritario con los datos del movimiento
+2. [x] `add-unrecognized-movement`: "no reconozco este movimiento", reclamo prioritario con los datos del movimiento
 3. [ ] Resumen de la conversación (enmascarada) para el humano, adjunto al ticket
 4. [ ] Medición de conversaciones (métricas en SQLite)
 5. [ ] Alerta de posible estafa (qué la dispara se decide en su explore)

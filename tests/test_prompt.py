@@ -138,6 +138,64 @@ def test_the_model_never_promises_contact_or_deadlines():
     )
 
 
+def _unrecognized_movement_rules() -> list[str]:
+    lines = SYSTEM_PROMPT.splitlines()
+    return lines[lines.index("Movimientos no reconocidos") + 1 :]
+
+
+def test_movement_id_is_for_the_tool_only_and_never_shown():
+    rule = (
+        "- Cada movimiento trae un identificador (mov-…): usalo solo para "
+        "report_unrecognized_movement y nunca se lo muestres al cliente."
+    )
+    lines = SYSTEM_PROMPT.splitlines()
+    assert rule in lines
+    assert lines.index("Cuentas del cliente") < lines.index(rule)
+    assert lines.index(rule) < lines.index("Movimientos no reconocidos")
+
+
+def test_unrecognized_movement_section_is_last_with_four_rules():
+    rules = _unrecognized_movement_rules()
+    assert len(rules) == 4
+    assert all(rule.startswith("- ") for rule in rules)
+
+
+def test_report_right_away_asking_only_which_movement():
+    # D2: in a later turn the model no longer sees the ids, so it searches again.
+    rule = _unrecognized_movement_rules()[0]
+    assert rule == (
+        "- Si el cliente no reconoce un movimiento, buscalo con get_movements, aunque ya se lo "
+        "hayas mostrado, y reportalo enseguida con report_unrecognized_movement. Si no queda "
+        "claro cuál es, preguntale cuál antes de reportarlo; no pidas otros datos."
+    )
+
+
+def test_card_advice_only_for_an_expense_and_conditional_on_the_card():
+    # The data does not say how a movement was paid: the client decides, not the model.
+    rule = _unrecognized_movement_rules()[1]
+    assert rule == (
+        "- Si es un gasto (no un ingreso), decile que, si se hizo con su tarjeta, la bloquee "
+        "desde la app (Tarjetas > Bloquear) y llame al 0800-555-6462, de lunes a viernes de "
+        "8 a 20 h. Nunca digas que la bloqueaste."
+    )
+
+
+def test_no_escalation_on_top_of_a_report():
+    rule = _unrecognized_movement_rules()[2]
+    assert rule == (
+        "- Si ya reportaste el movimiento, no lo derives además con escalate_to_human: el "
+        "número de gestión ya lo lleva a una persona."
+    )
+
+
+def test_a_movement_that_is_not_there_goes_to_escalation_as_a_complaint():
+    rule = _unrecognized_movement_rules()[3]
+    assert rule == (
+        "- Si el movimiento no aparece entre los del cliente, decíselo y ofrecé derivarlo con "
+        "escalate_to_human como reclamo."
+    )
+
+
 def test_prompt_has_no_line_continuation_leftovers():
     # The source uses "\" at the end of lines; none may leak into the text.
     assert "\\" not in SYSTEM_PROMPT

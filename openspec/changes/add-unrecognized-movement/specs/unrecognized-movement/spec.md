@@ -22,11 +22,11 @@ Cada movimiento SHALL tener un identificador `mov-` seguido de 6 caracteres hexa
 - **THEN** ningún identificador se repite, tampoco entre el primer movimiento de Lucía y el de Martín
 
 ### Requirement: Reporte de un movimiento no reconocido
-Con un cliente identificado, `report_unrecognized_movement(movement_id, reason)` SHALL buscar el movimiento solo entre los del cliente de la sesión y crear un ticket con categoría `movimiento_no_reconocido` y prioridad `alta`, fijadas por el sistema, y devolver su número y los datos del movimiento. `reason` es opcional; sin él se guarda un motivo fijo.
+Con un cliente identificado, `report_unrecognized_movement(movement_id, reason)` SHALL buscar el movimiento solo entre los del cliente de la sesión y crear un ticket con categoría `movimiento_no_reconocido` y prioridad `alta`, fijadas por el sistema, y devolver su número, los datos del movimiento y una nota fija: el número ya lleva el caso a una persona y no hay que usar `escalate_to_human` por ese movimiento. `reason` es opcional; sin él se guarda un motivo fijo.
 
 #### Scenario: Reporte de Lucía
 - **WHEN** Lucía está identificada y el LLM llama a `report_unrecognized_movement` con el identificador de "Compra en el exterior"
-- **THEN** se guarda un ticket con el cliente `c-001`, categoría `movimiento_no_reconocido` y prioridad `alta`, y el LLM recibe el número y los datos del movimiento
+- **THEN** se guarda un ticket con el cliente `c-001`, categoría `movimiento_no_reconocido` y prioridad `alta`, y el LLM recibe el número, los datos del movimiento y la nota de no derivar aparte
 
 #### Scenario: Sin motivo
 - **WHEN** el LLM llama a `report_unrecognized_movement` solo con el identificador

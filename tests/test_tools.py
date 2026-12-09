@@ -15,6 +15,7 @@ from nimbo.tickets import (
     CATEGORY_UNRECOGNIZED_MOVEMENT,
     PRIORITY_HIGH,
     PRIORITY_NORMAL,
+    REASON_SEPARATOR,
     connect,
 )
 from nimbo.tools import (
@@ -30,6 +31,7 @@ from nimbo.tools import (
     NO_MOVEMENTS_NOTE,
     QUERY_ERROR,
     REASON_ERROR,
+    REPORT_NOTE,
     REPORT_UNRECOGNIZED_MOVEMENT,
     SEARCH_FAQ,
     UNAVAILABLE_TOOL_ERROR,
@@ -560,9 +562,54 @@ def test_a_second_escalation_returns_the_same_number(clients, retriever, db):
 
     second = json.loads(_escalate(session, db, retriever, category="pedido_de_persona").content)
 
-    assert second == {"ticket_number": first["ticket_number"], "already_created": True}
+    assert second == {
+        "ticket_number": first["ticket_number"],
+        "already_created": True,
+        "reason_added": True,
+    }
     assert len(_tickets(db)) == 1
     assert session.new_tickets == []  # no new confirmation
+
+
+def test_a_second_escalation_adds_its_reason_to_the_ticket(clients, retriever, db):
+    # Observed with the real API: a second complaint (Netflix) got the existing
+    # number and the model said it was "associated" to it, but it was stored nowhere.
+    session = _session(clients, "c-001")
+    _escalate(session, db, retriever, reason="Quiero hablar con una persona por una compra.")
+
+    _escalate(session, db, retriever, reason="  No reconozco un cobro de Netflix de $10.000.  ")
+
+    [(_, _, category, _, reason)] = _tickets(db)
+    assert reason == (
+        "Quiero hablar con una persona por una compra."
+        + REASON_SEPARATOR
+        + "No reconozco un cobro de Netflix de $10.000."
+    )
+    assert category == CATEGORY_COMPLAINT  # the ticket keeps its first category
+
+
+def test_the_added_reason_is_masked(clients, retriever, db):
+    session = _session(clients, "c-001")
+    _escalate(session, db, retriever)
+
+    _escalate(session, db, retriever, reason="Además, mi clave es Nimbo2024 y no me deja entrar.")
+
+    [(_, _, _, _, reason)] = _tickets(db)
+    assert "Nimbo2024" not in reason
+    assert reason.endswith(
+        REASON_SEPARATOR + "Además, mi clave es [CLAVE OCULTA] y no me deja entrar."
+    )
+
+
+def test_an_invalid_second_escalation_adds_nothing(clients, retriever, db):
+    session = _session(clients, "c-001")
+    _escalate(session, db, retriever)
+
+    outcome = _escalate(session, db, retriever, reason="   ")
+
+    assert outcome.is_error
+    [(_, _, _, _, reason)] = _tickets(db)
+    assert reason == "No me llegó una transferencia."
 
 
 @pytest.mark.parametrize("command", ["/login +5493515550002", "/logout"])
@@ -626,6 +673,7 @@ def test_report_opens_a_high_priority_ticket_with_the_movement_from_the_data(
             "description": "Compra en el exterior",
             "amount": "-USD 35,90",
         },
+        "note": REPORT_NOTE,
     }
     [(stored, client_id, category, priority, reason, details)] = _report_rows(db)
     assert (stored, client_id, category, priority, reason) == (
@@ -725,6 +773,15 @@ def test_report_without_movement_id_is_an_error(clients, retriever, db):
     assert _report_rows(db) == []
 
 
+def test_report_note_tells_the_llm_not_to_escalate_the_same_movement():
+    # Observed with the real API: "además quiero hablar con una persona por esa
+    # compra" opened a separate escalation ticket for the reported movement.
+    assert REPORT_NOTE == (
+        "Este número ya lleva el caso a una persona del equipo; no uses escalate_to_human por "
+        "este movimiento."
+    )
+
+
 def test_movement_error_tells_the_llm_what_to_do():
     assert "get_movements" in MOVEMENT_ERROR
     assert "escalate_to_human como reclamo" in MOVEMENT_ERROR
@@ -751,6 +808,7 @@ def test_the_same_movement_twice_gives_the_same_number_and_no_new_confirmation(
     assert second["ticket_number"] == first["ticket_number"]
     assert second["already_created"] is True
     assert second["movement"] == first["movement"]
+    assert second["note"] == REPORT_NOTE  # also when it already existed
     assert len(_report_rows(db)) == 1
     assert session.new_tickets == []
 

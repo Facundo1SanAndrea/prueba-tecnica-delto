@@ -32,6 +32,8 @@ NUMBER_DIGITS = "23456789"
 # Letter, digit, letter, digit, letter, digit: never two digits in a row.
 NUMBER_PAIRS = 3
 MAX_NUMBER_ATTEMPTS = 5
+# Between the reasons of one ticket when the client asks again for something else.
+REASON_SEPARATOR = "\n"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tickets (
@@ -124,3 +126,17 @@ def find_ticket(
         (client_id, category, movement_id),
     ).fetchone()
     return row[0] if row is not None else None
+
+
+def add_reason(connection: sqlite3.Connection, number: str, reason: str) -> None:
+    """Append a new reason to an existing ticket, masked, after the ones it had.
+
+    For a second escalation in the same conversation: the number stays the
+    same, but what the client asked for this time is not lost.
+    """
+    masked_reason = mask_sensitive(reason).text
+    with connection:
+        connection.execute(
+            "UPDATE tickets SET reason = reason || ? || ? WHERE number = ?",
+            (REASON_SEPARATOR, masked_reason, number),
+        )

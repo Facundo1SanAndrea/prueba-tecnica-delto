@@ -32,6 +32,7 @@ from nimbo.tickets import (
     ESCALATION_CATEGORIES,
     PRIORITY_HIGH,
     PRIORITY_NORMAL,
+    add_reason,
     create_ticket,
     find_ticket,
 )
@@ -174,6 +175,10 @@ MOVEMENT_ERROR = (
     "con escalate_to_human como reclamo."
 )
 UNRECOGNIZED_MOVEMENT_REASON = "El cliente no reconoce este movimiento."
+REPORT_NOTE = (
+    "Este número ya lleva el caso a una persona del equipo; no uses escalate_to_human por "
+    "este movimiento."
+)
 UNAVAILABLE_TOOL_ERROR = "La herramienta {name} no está disponible en esta conversación."
 
 
@@ -282,9 +287,13 @@ def _escalate(
     if not isinstance(reason, str) or not reason.strip():
         return ToolOutcome(REASON_ERROR, is_error=True)
     # One ticket per conversation: a second call gets the same number, and no
-    # new confirmation (nothing is added to session.new_tickets).
+    # new confirmation (nothing is added to session.new_tickets). Its reason is
+    # added to the ticket, so what the client asked this time is not lost.
     if session.ticket_number is not None:
-        return _json({"ticket_number": session.ticket_number, "already_created": True})
+        add_reason(db, session.ticket_number, reason.strip())
+        return _json(
+            {"ticket_number": session.ticket_number, "already_created": True, "reason_added": True}
+        )
     # The priority is fixed here; a "priority" (or "client_id") in the input is ignored.
     session.ticket_number = open_ticket(
         session, db, category=category, priority=PRIORITY_NORMAL, reason=reason.strip()
@@ -312,7 +321,14 @@ def _report_unrecognized(
         db, client_id=client.id, category=CATEGORY_UNRECOGNIZED_MOVEMENT, movement_id=movement.id
     )
     if existing is not None:
-        return _json({"ticket_number": existing, "already_created": True, "movement": shown})
+        return _json(
+            {
+                "ticket_number": existing,
+                "already_created": True,
+                "movement": shown,
+                "note": REPORT_NOTE,
+            }
+        )
 
     reason = tool_input.get("reason")
     if not isinstance(reason, str) or not reason.strip():
@@ -327,7 +343,9 @@ def _report_unrecognized(
         reason=reason.strip(),
         details=_movement_details(movement),
     )
-    return _json({"ticket_number": number, "already_created": False, "movement": shown})
+    return _json(
+        {"ticket_number": number, "already_created": False, "movement": shown, "note": REPORT_NOTE}
+    )
 
 
 def _movement_details(movement: Movement) -> str:

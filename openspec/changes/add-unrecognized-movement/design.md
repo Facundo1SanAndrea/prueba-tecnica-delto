@@ -53,11 +53,16 @@
 ### 6. Prompt (borradores; el usuario revisa el texto en la tarea del prompt)
 - En "Cuentas del cliente": "Cada movimiento trae un identificador (mov-…): usalo solo para report_unrecognized_movement y nunca se lo muestres al cliente."
 - Sección nueva "Movimientos no reconocidos":
-  - "Si el cliente no reconoce un movimiento, buscalo con get_movements, aunque ya se lo hayas mostrado, y reportalo enseguida con report_unrecognized_movement; no pidas más datos."
-  - "Si fue con tarjeta, decile que la bloquee desde la app (Tarjetas > Bloquear) y llame al 0800-555-6462, de lunes a viernes de 8 a 20 h. Nunca digas que la bloqueaste."
+  - "Si el cliente no reconoce un movimiento, buscalo con get_movements, aunque ya se lo hayas mostrado, y reportalo enseguida con report_unrecognized_movement. Si no queda claro cuál es, preguntale cuál antes de reportarlo; no pidas otros datos." (ajuste del usuario en la revisión del texto: sin pedir datos, pero un "no me acuerdo de este gasto" ambiguo no tiene que abrir un ticket de prioridad alta sobre el movimiento equivocado; la única pregunta permitida es cuál)
+  - "Si es un gasto (no un ingreso), decile que, si se hizo con su tarjeta, la bloquee desde la app (Tarjetas > Bloquear) y llame al 0800-555-6462, de lunes a viernes de 8 a 20 h. Nunca digas que la bloqueaste." (ajuste del usuario: el modelo no sabe el medio de pago, así que le pasa la condición al cliente en vez de adivinarla; a un ingreso, como el sueldo, no le corresponde el consejo)
   - "Si ya reportaste el movimiento, no lo derives además con escalate_to_human: el número de gestión ya lo lleva a una persona."
   - "Si el movimiento no aparece entre los del cliente, decíselo y ofrecé derivarlo con escalate_to_human como reclamo."
 - Supuesto para el README: el FAQ no trata los movimientos no reconocidos; aplicarles el consejo de pérdida o robo es una inferencia.
+
+### 7. Correcciones después de las pruebas manuales (decisiones del usuario)
+- **Un segundo `escalate_to_human` suma su motivo al ticket de la conversación.** Observado: después de un reporte, el cliente pidió una persona (se abrió `NIM-Y5D5A5`) y más tarde reclamó un cobro de Netflix que no estaba en sus movimientos; `escalate_to_human` devolvió `NIM-Y5D5A5` y el modelo dijo que el reclamo "quedó asociado a ese mismo número", pero Netflix no estaba en ningún lado de la base. Ahora `tickets.add_reason(connection, number, reason)` suma el motivo nuevo, pasado por `mask_sensitive`, después del anterior con `REASON_SEPARATOR` (un salto de línea); el resultado trae `"reason_added": true` y no hay confirmación nueva. El ticket conserva su primera categoría. Corrige la regla de un ticket por conversación de `add-human-escalation` (`DECISIONES.md` 1.26); por eso este change modifica también `human-escalation`.
+  - Alternativa descartada: crear un ticket nuevo para el segundo pedido. Rompe la regla de un ticket por conversación, que evita duplicados cuando el modelo llama dos veces por lo mismo.
+- **El resultado del reporte trae una nota para el modelo:** `REPORT_NOTE = "Este número ya lleva el caso a una persona del equipo; no uses escalate_to_human por este movimiento."`, en el reporte nuevo y en el repetido. Observado: con "además quiero hablar con una persona por esa compra", el modelo abrió un ticket de derivación aparte pese a la regla del prompt. La nota llega en el resultado de la tool, justo cuando el modelo decide qué hacer.
 
 ## Risks / Trade-offs
 
