@@ -258,7 +258,8 @@ Tomadas antes del explore de `add-assistant-agent`; el explore no las reabre.
 - **Modelo en el trailer de los commits:** los commits con trailer hasta `eef6b33` (grupo 4 de `add-faq-search`) dicen "Claude Sonnet 5.5", pero Claude Code indicaba que corría con Opus 5.5. Desde el grupo 5 (`69d3d84`) se confirmó con `/model` y se usa "Claude Opus 5.5". Los commits anteriores no se reescribieron, para no forzar un push sobre el historial.
 
 ## 5. Tiempo dedicado
-- Lunes 7/12: [franja] — análisis de la consigna y planificación.
+- Domingo 6/12: ~4 h, investigación (consigna, material, trampas y opciones).
+- Lunes 7/12: ~[N] h, planificación (decisiones y plan).
 - Martes 8/12: 14:15 a ~19:20, Pasos 1 a 3 (setup, capa de datos y buscador del FAQ).
 - Martes 8/12: ~19:30 a ~21:15, Paso 4 (filtro de datos sensibles).
 - Martes 8/12, ~21:15 a ~00:40, Paso 5, grupos 1 a 6.
