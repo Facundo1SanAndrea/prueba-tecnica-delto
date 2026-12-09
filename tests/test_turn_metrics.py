@@ -122,6 +122,19 @@ def test_an_escalation(clients):
     ]
 
 
+@pytest.mark.parametrize("failure", [_server_error(), RuntimeError("boom")])
+def test_a_failure_in_the_first_round_is_an_error_without_events(clients, failure):
+    # Before any tool: no tool event, and still a row, so failures are counted.
+    assistant = _assistant(FakeLLM([failure]), clients)
+    session = Session()
+
+    reply = handle_message(assistant, session, "hola")
+
+    assert reply.text == ERROR_MESSAGE
+    assert _turns(assistant) == [("2026-12-09", session.conversation_id, 0, "mensaje", "error")]
+    assert _events(assistant) == []
+
+
 def test_a_turn_that_fails_after_a_ticket_is_an_error_and_keeps_its_tools(clients):
     llm = FakeLLM([tool_use_response(ESCALATE), _server_error()])
     assistant = _assistant(llm, clients)

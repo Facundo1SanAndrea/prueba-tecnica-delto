@@ -14,7 +14,7 @@
 
 ## 3. Reporte, pruebas manuales y cierre
 
-- [ ] 3.1 `src/nimbo/stats.py` nuevo: `collect`, `format_stats` y `main` (decisión 11); script `nimbo-stats` en `pyproject.toml`. Tests: salida exacta con datos fijos (porcentajes con coma, comandos fuera de los porcentajes, línea de conversaciones con derivación), base sin tablas y base inexistente que no se crea. Verificar con `uv run pytest` y `uv run nimbo-stats`
+- [x] 3.1 `src/nimbo/stats.py` nuevo: `collect`, `format_stats` y `main` (decisión 11); script `nimbo-stats` en `pyproject.toml`. Tests: salida exacta con datos fijos (porcentajes con coma, comandos fuera de los porcentajes, línea de conversaciones con derivación), base sin tablas y base inexistente que no se crea. Verificar con `uv run pytest` y `uv run nimbo-stats`
 - [ ] 3.2 Pruebas manuales con `uv run nimbo` y la API real: varias conversaciones (saldo, FAQ, consulta sin información, derivación, reporte, tarjeta compartida, `/login` fallido) y después `uv run nimbo-stats`; revisar en `nimbo.db` que no hay texto. Anotar los resultados en esta tarea
 - [ ] 3.3 Cierre: `uv run ruff format --check .`, `uv run ruff check .`, `uv run pytest` sin credenciales y `openspec validate add-conversation-metrics --strict` en verde; `DECISIONES.md` (solo agregando: decisiones del explore, límites de "pudo ayudar" y de la sección del FAQ); `PLAN.md` (feature 4); `CLAUDE.md` (estado actual)
 - [ ] 3.4 Revisión del usuario y commit
