@@ -1,8 +1,21 @@
 # Plan — Asistente Banco Nimbo
 
-Hora de inicio: 8/12, 14:15  ·  Entrega objetivo: miércoles 9/12 antes de las 17 h  ·  Estimado total: ~9 h 30 min
+Hora de inicio: 8/12, 14:15  ·  Entrega objetivo: jueves 10/12 a la mañana (antes: miércoles 9/12 antes de las 17 h, fecha propia; ver `DECISIONES.md` 1.11)  ·  Estimado total: ~9 h 30 min
 
 Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se preguntan al llegar a ese paso (opciones con pros y contras; decide el usuario).
+
+## Cambio de alcance (miércoles 9/12, después del Paso 5)
+Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una (artefactos cortos, 2 o 3 grupos, mutación solo para reglas de seguridad):
+1. [ ] `add-human-escalation`: derivación a una persona con número de gestión (tickets en SQLite)
+2. [ ] "No reconozco este movimiento": reclamo prioritario con los datos del movimiento
+3. [ ] Resumen de la conversación (enmascarada) para el humano, adjunto al ticket
+4. [ ] Medición de conversaciones (métricas en SQLite)
+5. [ ] Alerta de posible estafa (qué la dispara se decide en su explore)
+6. [ ] Resumen del mes
+
+- **Corte a las 22:00 del 9/12:** lo que no esté cerrado pasa a "con más tiempo" en el README.
+- **Pasan a "con más tiempo":** Paso 6 (historial en SQLite) y Paso 8 (Telegram). El historial sigue en memoria.
+- Al final: actualizar el README con lo que haya quedado adentro y hacer el Paso 11.
 
 ## Mapa de changes de OpenSpec
 Un change por capacidad (opción A, variante intermedia). Los pasos 0-1 y 9-11 van sin change.
@@ -105,7 +118,7 @@ Las franjas reales se registran en `DECISIONES.md`, sección 5 (Tiempo dedicado)
 - **Hito:** funciona de punta a punta ✅ (pruebas manuales con la API real: tarea 7 del change)
 - Implementado con el change `add-assistant-agent` (grupos 1 a 7, un commit por grupo): `src/nimbo/session.py`, `tools.py`, `prompt.py`, `agent.py` y `channels/terminal.py`, con sus tests; 546 tests en verde y 2 `xfail` estrictos del FAQ, sin credenciales ni llamadas a la API, cada regla verificada con comprobación por mutación. Pruebas manuales con la API real en verde después de dos ajustes del prompt (ver `DECISIONES.md` 1.25)
 
-## [ ] Paso 6 · Historial en SQLite (~45 min)
+## [ ] Paso 6 · Historial en SQLite (~45 min) → **pasa a "con más tiempo"** (cambio de alcance del 9/12)
 - [ ] Guardar y recuperar mensajes por conversación (reemplaza la lista en memoria)
 - ❓ Esquema de tablas y cuántos mensajes previos se mandan al modelo
 
@@ -113,7 +126,7 @@ Las franjas reales se registran en `DECISIONES.md`, sección 5 (Tiempo dedicado)
 - [ ] `escalate_to_human` genera un número de gestión, lo guarda en SQLite y responde con el horario
 - ❓ Formato del número y cuándo se dispara
 
-## [ ] Paso 8 · Canal Telegram (~1 h)
+## [ ] Paso 8 · Canal Telegram (~1 h) → **pasa a "con más tiempo"** (cambio de alcance del 9/12)
 - [ ] Bot con `/start` y `/login` usando el mismo núcleo
 - ❓ Librería y qué pasa si escriben sin `/login`
 - (Candidato a recortar si hay atraso: lo decide el usuario)
@@ -135,7 +148,7 @@ Las franjas reales se registran en `DECISIONES.md`, sección 5 (Tiempo dedicado)
 - [ ] Tiempo dedicado
 - [ ] Cómo usé la IA
 
-## [ ] Paso 11 · Entrega (~30 min, miércoles antes de las 17 h)
+## [ ] Paso 11 · Entrega (~30 min, jueves 10/12 a la mañana)
 - [ ] Clonar en una carpeta limpia y seguir el README desde cero
 - [ ] Verificar que no haya secretos en el historial de git
 - [ ] Responder el mail de Delto con el link al repo

@@ -58,6 +58,13 @@
 
 ### 1.11 Extras de la consigna: ninguno más allá de la derivación mínima
 - **Por qué:** priorizar lo obligatorio y hacerlo bien dentro del plazo.
+- **Ampliación del miércoles 9/12 (después de cerrar el Paso 5).** Con lo obligatorio terminado y probado con la API real, se amplía el alcance y se corre la entrega.
+  - **Entrega: jueves 10/12 a la mañana, sin avisar a Delto.** Por qué: Delto no fijó una fecha; el "miércoles 9/12 antes de las 17 h" era una fecha objetivo propia. Correrla da tiempo para los extras sin recortar la calidad de lo obligatorio.
+  - **Features, en este orden:** (1) derivación a una persona con número de gestión (`add-human-escalation`); (2) "no reconozco este movimiento"; (3) resumen de la conversación para el humano, adjunto al ticket; (4) medición de conversaciones; (5) alerta de posible estafa; (6) resumen del mes. Por qué este orden: la derivación es la base de (2), (3) y (5), que terminan en un ticket, y (4) cuenta derivaciones; (6) no depende de nada y va al final.
+  - **Regla de corte:** lo que no esté cerrado a las 22:00 del miércoles 9/12 pasa a "con más tiempo" en el README.
+  - **Una sola idea propia para presentar:** "no reconozco este movimiento", el resumen para el humano y la alerta de estafa son una misma idea: **el asistente protege al cliente ante un fraude y le pasa el caso al banco completo** (el movimiento en cuestión, la conversación enmascarada y la prioridad), para que la persona que lo atiende no tenga que volver a preguntar.
+  - **Persistencia: un SQLite chico (`sqlite3` de la biblioteca estándar) para tickets y métricas.** El historial de la conversación sigue en memoria. Por qué: los tickets y las métricas tienen que sobrevivir al cierre del programa para poder mostrarlos; el historial en memoria ya funciona y está probado. **Pasan a "con más tiempo":** el historial en SQLite (`add-conversation-history`) y el canal de Telegram (`add-telegram-channel`).
+  - **Proceso:** un change de OpenSpec por feature, con artefactos cortos y 2 o 3 grupos; la comprobación por mutación queda solo para las reglas de seguridad (derivación, el cliente del ticket sale de la sesión, la alerta). Por qué: con el proceso completo de los changes anteriores entraban 2 o 3 features antes del corte. El README se actualiza al final, no en cada change.
 
 ### 1.12 Idioma: código en inglés, README y documentación en español
 

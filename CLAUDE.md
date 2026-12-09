@@ -11,7 +11,7 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 **Entrega**
 - Repo de GitHub con el código y lo necesario para correrlo.
 - Documento (README) en español con: cómo funciona y por qué, decisiones, alternativas descartadas, supuestos; qué agregaría con más tiempo y qué le falta para un banco real; tiempo dedicado; cómo se usó la IA.
-- Se responde el mail de Delto con el link. **Fecha objetivo: miércoles 9/12/2026 antes de las 17 h.**
+- Se responde el mail de Delto con el link. **Fecha objetivo: jueves 10/12/2026 a la mañana** (Delto no fijó fecha; el "miércoles 9/12 antes de las 17 h" era propio y se corrió para sumar extras, ver `DECISIONES.md` 1.11).
 - Después hay una charla de 1 hora para recorrer la solución: el usuario tiene que entender y poder defender cada línea.
 
 ## Cómo trabajar (reglas del usuario, MUY importantes)
@@ -61,7 +61,7 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 | Movimientos | Últimos **5** por defecto; el cliente puede pedir más o filtrar por moneda |
 | Contradicción de horarios del 0800 | Decidir y documentar en el README (todavía no se definió cuál) |
 | Tests | **pytest** para la parte sin LLM (datos, retriever, filtro) |
-| Extras opcionales de la consigna | Ninguno por ahora (más allá de la derivación mínima) |
+| Extras opcionales de la consigna | Ampliado el miércoles 9/12, en este orden: derivación con número de gestión, "no reconozco este movimiento", resumen de la conversación para el humano en el ticket, medición de conversaciones, alerta de posible estafa y resumen del mes. Corte a las 22:00 del 9/12: lo que no esté cerrado pasa a "con más tiempo". Tickets y métricas en un SQLite chico (`sqlite3`); historial en SQLite y Telegram pasan a "con más tiempo" (ver `DECISIONES.md` 1.11) |
 | Idioma | Código en inglés, README en español |
 | Quién escribe el código | **Claude Code escribe, el usuario revisa todo** y decide el diseño |
 | OpenSpec | Opción A: un change por capacidad, acotado (ver "Uso de OpenSpec") |
