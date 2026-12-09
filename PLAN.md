@@ -45,9 +45,7 @@ prueba-tecnica-delto/
 Estilo: Python moderno e idiomático, con type hints y funciones simples antes que clases; formato y lint con `ruff`.
 
 ## Registro de tiempo
-| Fecha | Desde | Hasta | Qué hice |
-|---|---|---|---|
-| | | | |
+Las franjas reales se registran en `DECISIONES.md`, sección 5 (Tiempo dedicado), para no duplicarlas.
 
 ---
 
@@ -55,7 +53,7 @@ Estilo: Python moderno e idiomático, con type hints y funciones simples antes q
 - [x] Anotar la hora de inicio
 - [x] Crear el repo en GitHub
 - [x] Inicializar OpenSpec
-- [ ] Sacar la API key de Anthropic → **pendiente, antes del Paso 5** (los pasos 1 a 4 no usan el LLM)
+- [x] Sacar la API key de Anthropic (se sacó antes del Paso 5; los pasos 1 a 4 no usan el LLM)
 - [ ] Crear el bot con @BotFather (se puede dejar para el paso 8)
 
 ## [x] Paso 1 · Setup del proyecto (~30 min)
@@ -93,17 +91,19 @@ Estilo: Python moderno e idiomático, con type hints y funciones simples antes q
 - ✅ Decidido: tarjeta con Luhn, bordes y regla del "+"; clave con conector; códigos con palabra de contexto y ventana de 5 palabras; orden tarjeta, clave, código; enmascarar de más antes que dejar pasar un dato (ver `DECISIONES.md` 1.23 y 1.24)
 - Implementado con el change `add-sensitive-data-filter` (grupos 1 a 5, un commit por grupo): `src/nimbo/sensitive.py` y `tests/test_sensitive.py`, 182 tests del filtro (343 en total, más 2 `xfail` estrictos del FAQ), cada regla verificada con comprobación por mutación
 
-## [ ] Paso 5 · Núcleo del agente + canal terminal (~2 h) ⭐
-- [ ] **Antes de arrancar:** sacar la API key de Anthropic y cargarla en `.env`
-- [ ] System prompt
-- [ ] Tools: `search_faq`, `get_balance`, `get_movements`, `escalate_to_human`
-- [ ] Loop de tool calling con el SDK de Anthropic
-- [ ] `client_id` tomado de la sesión, nunca elegido por el LLM
-- [ ] Las tools nunca serializan el `Client` entero (tiene el DNI): arman las respuestas desde `Account` y `Movement`. **Agregarlo como escenario en la spec de `add-assistant-agent` al proponerlo.**
-- [ ] Loop de chat en terminal con `/login +54911…` (historial en memoria por ahora)
-- [ ] Advertencia al cliente según `found` del filtro de datos sensibles (viene del Paso 4); `/login` se procesa antes del filtro y al historial va solo el texto enmascarado
+## [x] Paso 5 · Núcleo del agente + canal terminal (~2 h) ⭐
+- [x] **Antes de arrancar:** sacar la API key de Anthropic y cargarla en `.env`
+- [x] System prompt
+- [x] Tools: `search_faq`, `get_balance`, `get_movements`; `escalate_to_human` → **pasa al Paso 7** (`add-human-escalation`); mientras tanto el prompt ofrece el 0800 y, para reclamos, hablar con una persona
+- [x] Loop de tool calling con el SDK de Anthropic
+- [x] `client_id` tomado de la sesión, nunca elegido por el LLM
+- [x] Las tools nunca serializan el `Client` entero (tiene el DNI): arman las respuestas desde `Account` y `Movement`. **Agregarlo como escenario en la spec de `add-assistant-agent` al proponerlo.**
+- [x] Loop de chat en terminal con `/login +54911…` (historial en memoria por ahora)
+- [x] Advertencia al cliente según `found` del filtro de datos sensibles (viene del Paso 4); `/login` se procesa antes del filtro y al historial va solo el texto enmascarado
 - ❓ Tono, qué hacer ante temas fuera del alcance, resolución de la contradicción de horarios
-- **Hito:** funciona de punta a punta
+- ✅ Decidido: rioplatense con voseo, mensajes cortos en texto plano; fuera de tema dice que solo ayuda con el banco y sus cuentas; horario del 0800 por contexto y, sin contexto, los dos (ver `DECISIONES.md` 1.25)
+- **Hito:** funciona de punta a punta ✅ (pruebas manuales con la API real: tarea 7 del change)
+- Implementado con el change `add-assistant-agent` (grupos 1 a 7, un commit por grupo): `src/nimbo/session.py`, `tools.py`, `prompt.py`, `agent.py` y `channels/terminal.py`, con sus tests; 546 tests en verde y 2 `xfail` estrictos del FAQ, sin credenciales ni llamadas a la API, cada regla verificada con comprobación por mutación. Pruebas manuales con la API real en verde después de dos ajustes del prompt (ver `DECISIONES.md` 1.25)
 
 ## [ ] Paso 6 · Historial en SQLite (~45 min)
 - [ ] Guardar y recuperar mensajes por conversación (reemplaza la lista en memoria)

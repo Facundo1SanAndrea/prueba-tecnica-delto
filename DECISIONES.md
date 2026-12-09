@@ -3,7 +3,7 @@
 > Documento vivo. Cada decisión lleva: qué se eligió, por qué, qué alternativas se evaluaron. Al final se convierte en la sección "cómo funciona y por qué" del README.
 > Los "por qué" resumen las razones discutidas al evaluar las opciones. **Revisalos y ajustalos con tus palabras**: en la charla tenés que poder defenderlos como propios.
 
-Última actualización: martes 8/12/2026, ~21:25
+Última actualización: miércoles 9/12/2026, ~13:15
 
 ---
 
@@ -95,6 +95,7 @@
 - **Riesgo conocido:** OneDrive sincroniza `.venv/` y `.git/`, con miles de archivos chicos. Ya apareció una vez: el primer `uv run nimbo` falló con "Acceso denegado (os error 5)" al reinstalar el paquete en `.venv/`, probablemente por un archivo bloqueado por la sincronización. El comando siguiente se recuperó solo.
 - **Mitigación:** si se repite, volver a correr el comando; si persiste, pausar la sincronización o mover el repo fuera de OneDrive. Excluir `.venv/` de la sincronización se configura en OneDrive, no en el repo.
 - **Nota:** el `.env` con la API key también se sincroniza con la nube de OneDrive, aunque no llegue a GitHub (está en `.gitignore`).
+- **Mitigación probada (Paso 5):** si `uv add` falla con "Acceso denegado" sobre `.venv/`, correr `uv add <paquete> --no-sync` (escribe `pyproject.toml` y `uv.lock` sin tocar `.venv/`) y después `uv sync` (instala). Por el mismo motivo, durante el desarrollo los comandos se corrieron con `uv run --no-sync`.
 
 ### 1.18 Capa de datos de clientes (change `add-client-accounts`)
 - **Representación: dataclasses frozen con una función de parseo a mano.** Por qué: sin magia (el parseo se lee línea por línea y se defiende solo), inmutables (los datos de un cliente no se modifican por accidente) y alcanza para 3 clientes fijos. Alternativas: Pydantic (validación declarativa con errores más descriptivos; el SDK de Anthropic ya depende de él, así que no suma una dependencia real, pero para estos datos la validación aporta poco) y dicts sueltos (descartados: sin tipos, cada `cliente["saldo"]` es un error de tipeo esperando a pasar).
@@ -226,6 +227,11 @@ Tomadas antes del explore de `add-assistant-agent`; el explore no las reabre.
   - **Primera prueba manual con la API real:** confirmar el model id, que Haiku 5.5 piensa por defecto y que el historial de solo texto no da error en el segundo turno.
   - **Costo observado del historial de solo texto (D2), en las pruebas manuales:** después de mostrar el único movimiento en USD de Lucía (correcto), en el turno siguiente el modelo se "corrigió" solo y dijo que no había dado la lista completa, lo que era falso. Causa: con D2 el modelo ya no ve el resultado de la tool que respaldaba su respuesta anterior y duda de ella. Mitigación: una regla en la sección "Información" del system prompt ("Tus respuestas anteriores salieron de datos que ya no ves: no las corrijas ni las pongas en duda salvo que el cliente lo pida; si hace falta, volvé a consultar la herramienta."), con un test que fija el texto y su sección. Se mantiene D2: guardar la transcripción completa evitaría el problema, pero tiene los costos ya descritos (serializar bloques y reusar saldos viejos).
   - **Pendiente (f) reforzado tras la prueba manual:** con "¿cómo pido un préstamo?" el modelo dijo que no tenía la información, pero además contó lo de la sección de tarjetas que devolvió el buscador. La regla de "Información" pasó de "tomalo como que no hay información" a "tomalo como que no hay información y no la menciones", con un test que fija el texto.
+  - **Decisiones del diseño aprobadas en la revisión de la propuesta:**
+    - **Comando desconocido (un mensaje que empieza con `/`): mensaje fijo que lista los comandos válidos, sin llegar al LLM.** Por qué: no gasta un pedido a la API y la respuesta es siempre la misma y se prueba sin la API. Costo asumido: una pregunta que empiece con `/` nunca llega al modelo.
+    - **`Assistant` como dataclass inmutable (`frozen`) con las dependencias** (cliente del LLM, buscador y clientes), armada una vez al arrancar; cada conversación tiene su `Session`. Por qué: una sola cosa para pasar, y Telegram la comparte entre chats sin riesgo de que una conversación la modifique. Alternativa descartada: pasar las tres dependencias en cada llamada (firmas largas que se repiten en cada canal).
+    - **Log sin `str(exc)`:** solo el tipo de error, el `status_code` y el `request_id` si existen; para errores inesperados, además el archivo y la línea donde se lanzó (sin traza). Por qué: el texto de una excepción o el cuerpo de un error de la API pueden citar lo que escribió el cliente. Costo asumido: menos detalle para depurar; el `request_id` y el archivo y la línea alcanzan para ubicar el problema.
+    - **Tools sin `strict: true`.** Por qué: lo decidido es tolerar `"5"` como límite en el código (ver el `limit` de `get_movements` arriba), no depender de que el esquema lo impida; la validación queda en un solo lugar y probada con tests.
 
 ---
 
@@ -255,6 +261,8 @@ Tomadas antes del explore de `add-assistant-agent`; el explore no las reabre.
 - Lunes 7/12: [franja] — análisis de la consigna y planificación.
 - Martes 8/12: 14:15 a ~19:20, Pasos 1 a 3 (setup, capa de datos y buscador del FAQ).
 - Martes 8/12: ~19:30 a ~21:15, Paso 4 (filtro de datos sensibles).
+- Martes 8/12, ~21:15 a ~00:40, Paso 5, grupos 1 a 6.
+- Miércoles 9/12, ~12:50 a ~13:20, pruebas manuales y ajustes del prompt.
 - [Completar franjas reales y sumar el total al final.]
 
 ## 6. Ideas para "qué le faltaría a un banco real" (a evaluar; todavía no decididas)
@@ -275,6 +283,14 @@ Tomadas antes del explore de `add-assistant-agent`; el explore no las reabre.
 - Una clave con espacios se enmascara a medias. Tampoco se enmascara una clave sin conector ("clave Nimbo2024") o con más de 3 palabras antes del conector ("mi clave de la app nueva es Nimbo2024").
 - Falsos positivos aceptados (enmascarar de más es barato, dejar pasar un dato no): "mi clave es incorrecta", "la clave de home banking es incorrecta", "el pin lo cambié hace 120 días", un año cerca de una palabra de contexto ("el token vence en 2027") y "mi código de gestión es 12345" (este último se evita con el formato del número de gestión, `add-human-escalation`).
 
+**Límites conocidos del agente y del canal de terminal** (change `add-assistant-agent`):
+- La confirmación de `/login` muestra el nombre del cliente a cualquiera que escriba su teléfono. Es consecuencia de que `/login` no es autenticación real (ver 1.4).
+- `NO_FAQ_RESULTS` (en `tools.py`) repite el 0800-555-6462 y su horario de `atencion.md`: si el FAQ cambia, hay que actualizarlo a mano. Con `add-human-escalation` conviene simplificarlo para que ofrezca la derivación.
+- El system prompt repite a propósito el 0800 y sus dos horarios: es la resolución de la contradicción (1.21 y 1.25), que el FAQ no trae resuelta. Si el FAQ cambia, hay que actualizar el prompt a mano.
+- Peor caso de tiempo de un turno con `timeout=30.0` y `max_retries=2` (verificado en el SDK 2.18.0): cada pedido puede hacer 3 intentos de hasta 30 s más las esperas entre reintentos (~0,5 s y ~1 s), unos 92 s, y un turno tiene hasta 6 pedidos: unos 9 minutos en teoría. Mientras tanto la terminal queda esperando (Ctrl+C la corta).
+- Si la API responde con el encabezado `retry-after` (por ejemplo en un 429), el SDK espera lo que diga el encabezado, sin un tope práctico.
+- Con más tiempo: un tope de tiempo total por turno y un aviso de "estoy pensando".
+
 ## 7. Pendientes
 - Cargar la hora de inicio en `PLAN.md` y las franjas de tiempo en este documento.
 - ~~Definir la resolución de la contradicción de horarios.~~ **Resuelto en parte:** por contexto (ver 1.21). Falta el caso del horario preguntado sin contexto (`add-assistant-agent`).
@@ -285,12 +301,12 @@ Tomadas antes del explore de `add-assistant-agent`; el explore no las reabre.
 - ~~Interfaz del `Retriever`: `Protocol` vs `ABC` (Paso 3).~~ **Resuelto:** `Protocol` (ver 1.21).
 - ~~Cómo mitigar sinónimos en el retriever (Paso 3).~~ **Resuelto:** normalización más reformulación por el LLM (ver 1.21).
 - **Para el change `add-assistant-agent`** (surgieron al cerrar `add-client-accounts`):
-  - (a) La capa de tools debe validar y convertir el tipo de `limit` antes de llamar a `get_movements`: hoy un string (`"5"`) da `TypeError` y `True` pasa la validación (en Python, `True` vale 1).
-  - (b) `format_amount` espera un `Decimal` que viene de los datos, nunca un número convertido o calculado por el LLM.
+  - (a) La capa de tools debe validar y convertir el tipo de `limit` antes de llamar a `get_movements`: hoy un string (`"5"`) da `TypeError` y `True` pasa la validación (en Python, `True` vale 1). → **Resuelto** en `add-assistant-agent`: `limit` se convierte y se valida en `tools.py` (ver 1.25).
+  - (b) `format_amount` espera un `Decimal` que viene de los datos, nunca un número convertido o calculado por el LLM. → **Resuelto** en `add-assistant-agent`: el LLM recibe los montos ya formateados (ver 1.25).
   - (c) Espacios sobrantes del teléfono en el parseo de `/login`: no hace falta `.strip()`, porque la normalización del teléfono ya los borra, también los de los extremos. Solo quedarían tabulaciones y saltos de línea, que casi nunca llegan por `input()` ni por Telegram. Sin acción, salvo que aparezca un caso real.
-  - (d) Las tools nunca serializan el `Client` completo ni su DNI: arman las respuestas desde `Account` y `Movement`.
+  - (d) Las tools nunca serializan el `Client` completo ni su DNI: arman las respuestas desde `Account` y `Movement`. → **Resuelto** en `add-assistant-agent`: verificado con tests (sin DNI ni teléfono en los resultados).
 - **Para el change `add-assistant-agent`** (surgieron en el explore de `add-faq-search`):
-  - (e) Definir el mensaje que devuelve `search_faq` cuando el retriever no encuentra nada (`[]`): que el LLM diga que no tiene esa información, reintente con otras palabras y ofrezca derivar.
-  - (f) Instruir al LLM para que responda solo si las secciones devueltas tratan lo que se preguntó: con top 3 y puntaje > 0 puede llegar una sección que comparte palabras pero no responde la pregunta.
+  - (e) Definir el mensaje que devuelve `search_faq` cuando el retriever no encuentra nada (`[]`): que el LLM diga que no tiene esa información, reintente con otras palabras y ofrezca derivar. → **Resuelto** en `add-assistant-agent`: texto fijo `NO_FAQ_RESULTS` en `tools.py` (por ahora ofrece el 0800; la derivación llega con `add-human-escalation`).
+  - (f) Instruir al LLM para que responda solo si las secciones devueltas tratan lo que se preguntó: con top 3 y puntaje > 0 puede llegar una sección que comparte palabras pero no responde la pregunta. → **Resuelto** en `add-assistant-agent`: regla en el system prompt, reforzada tras la prueba manual (ver 1.25).
 - **Para el change `add-human-escalation`** (surgió en el explore de `add-sensitive-data-filter`):
   - (g) El número de gestión no puede contener 3 a 8 dígitos seguidos (por ejemplo, `NIM-` con letras y dígitos), para que un cliente que lo cite junto a la palabra "código" no lo pierda enmascarado.
