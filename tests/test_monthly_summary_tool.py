@@ -270,7 +270,7 @@ def test_invalid_month_is_an_error_without_amounts(clients, tool_input):
 # --- Only with an identified client, and always that client ---
 
 
-def test_without_a_client_it_is_not_offered_and_does_not_run(clients):
+def test_without_a_client_it_is_not_offered_and_does_not_run():
     session = Session()
 
     outcome = _outcome(session, {"month": "2026-11"})

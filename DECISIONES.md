@@ -430,7 +430,7 @@ Sexta y última feature del cambio de alcance (1.11; la quinta salió, ver 1.30)
 - La derivación es simulada: el ticket queda en `nimbo.db` y nadie lo atiende. Con más tiempo: mandarlo al sistema de atención del banco.
 
 ## 7. Pendientes
-- Cargar la hora de inicio en `PLAN.md` y las franjas de tiempo en este documento.
+- ~~Cargar la hora de inicio en `PLAN.md`~~ (hecho: 8/12, 14:15). Falta completar las franjas de tiempo en la sección 5 y sumar el total.
 - ~~Definir la resolución de la contradicción de horarios.~~ **Resuelto en parte:** por contexto (ver 1.21). Falta el caso del horario preguntado sin contexto (`add-assistant-agent`).
   - **Resuelto:** sin contexto se dan los dos horarios, cada uno con su contexto (ver 1.25).
 - ~~Límite de movimientos fuera de rango: corregir en silencio o error claro (Paso 2).~~ **Resuelto:** error claro (`ValueError`), para que el asistente no afirme mostrar más movimientos de los que recibió (ver 1.18).

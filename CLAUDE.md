@@ -32,7 +32,7 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 - `/opsx:apply` **se puede usar para implementar**, pero revisando cada tarea con el usuario.
 - Cada change agrega una **capacidad** del sistema, descrita con escenarios WHEN/THEN (los casos borde de abajo encajan casi uno a uno).
 - Pasos sin change (no agregan comportamiento): setup (pasos 0-1), pruebas manuales, README y entrega (pasos 9-11).
-- **Decidido: 7 changes, variante intermedia** (agente + terminal juntos; historial aparte, después). En orden:
+- **Decidido: 7 changes, variante intermedia** (agente + terminal juntos; historial aparte, después). En orden, más los 4 extras del cambio de alcance (filas 8 a 11):
 
 | # | Change | Capability | Paso del `PLAN.md` | Estado |
 |---|---|---|---|---|
@@ -43,6 +43,10 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 | 5 | `add-conversation-history` | `conversation-history` (reemplaza la lista en memoria por SQLite) | 6 | Pasa a "con más tiempo" (1.11) |
 | 6 | `add-human-escalation` | `human-escalation` (tickets en SQLite) | 7 | Archivado |
 | 7 | `add-telegram-channel` | `telegram-channel` | 8 | Pasa a "con más tiempo" (1.11) |
+| 8 | `add-unrecognized-movement` | `unrecognized-movement` | Extra (1.11) | Archivado |
+| 9 | `add-conversation-summary` | `ticket-conversation` | Extra (1.11) | Archivado |
+| 10 | `add-conversation-metrics` | `conversation-metrics` (`uv run nimbo-stats`) | Extra (1.11) | Archivado |
+| 11 | `add-monthly-summary` | `monthly-summary` | Extra (1.11) | Archivado |
 
 Después de `add-human-escalation` siguen los extras del cambio de alcance (`DECISIONES.md` 1.11), un change por feature: "no reconozco este movimiento", resumen de la conversación en el ticket, medición de conversaciones y resumen del mes. La alerta de posible estafa salió del alcance (`DECISIONES.md` 1.30).
 
@@ -53,16 +57,16 @@ Después de `add-human-escalation` siguen los extras del cambio de alcance (`DEC
 |---|---|
 | Lenguaje / dependencias | Python + **uv** |
 | LLM | Claude **Haiku**, con el **SDK de Anthropic directo** (loop propio de tool calling, sin frameworks) |
-| Canales | **Telegram** + **terminal**, compartiendo el mismo núcleo |
+| Canales | **Terminal**. Telegram pasa a "con más tiempo" (ver `DECISIONES.md` 1.11); el núcleo (`handle_message`) no sabe de canales, así que otro canal lo reusa |
 | Identificación del cliente | Comando `/login +54911…` con un teléfono de `clientes.json` |
 | Seguridad de datos de clientes | El `client_id` sale de la sesión; **no** es un parámetro de las tools que el LLM pueda elegir |
-| Historial de conversación | **SQLite** |
+| Historial de conversación | **En memoria**, solo texto enmascarado. El historial en SQLite pasa a "con más tiempo" (ver `DECISIONES.md` 1.11); tickets y métricas sí van en SQLite (`nimbo.db`) |
 | Datos sensibles (tarjeta, CVV, códigos) | **Filtro con regex antes del LLM**: enmascara y advierte |
 | FAQ | **Opción B**: tool `search_faq(query)` sobre una interfaz `Retriever` intercambiable; hoy implementación por palabras clave sobre secciones de los `.md`; a futuro se reemplaza por embeddings/híbrida sin tocar el agente |
 | Sin respuesta en el FAQ o reclamo | **Derivación mínima simulada** (`escalate_to_human`) con número de gestión |
 | Movimientos | Últimos **5** por defecto; el cliente puede pedir más o filtrar por moneda |
-| Contradicción de horarios del 0800 | Decidir y documentar en el README (todavía no se definió cuál) |
-| Tests | **pytest** para la parte sin LLM (datos, retriever, filtro) |
+| Contradicción de horarios del 0800 | **Por contexto:** pérdida o robo de tarjeta, L–V de 8 a 20 h (`tarjetas.md`); atención general, L–V de 9 a 18 h (`atencion.md`); sin contexto, los dos, cada uno con lo suyo. Es un supuesto no confirmado y va al README (ver `DECISIONES.md` 1.21 y 1.25) |
+| Tests | **pytest**, sin llamar a la API: datos, retriever, filtro, tools, tickets y métricas, y también el agente, con un LLM falso (`FakeLLM`) que devuelve respuestas guionadas |
 | Extras opcionales de la consigna | Ampliado el miércoles 9/12, en este orden: derivación con número de gestión, "no reconozco este movimiento", resumen de la conversación para el humano en el ticket, medición de conversaciones y resumen del mes; la alerta de posible estafa salió del alcance (ver `DECISIONES.md` 1.30). Sin corte: se entrega cuando estén todas. Tickets y métricas en un SQLite chico (`sqlite3`); historial en SQLite y Telegram pasan a "con más tiempo" (ver `DECISIONES.md` 1.11) |
 | Idioma | Código en inglés, README en español |
 | Quién escribe el código | **Claude Code escribe, el usuario revisa todo** y decide el diseño |

@@ -1,6 +1,6 @@
 # Plan — Asistente Banco Nimbo
 
-Hora de inicio: 8/12, 14:15  ·  Entrega: cuando estén terminadas las features (ver `DECISIONES.md` 1.11)  ·  Estimado total: ~9 h 30 min
+Hora de inicio: 8/12, 14:15  ·  Entrega: cuando estén terminadas las features (ver `DECISIONES.md` 1.11)  ·  Tiempo dedicado: ver `DECISIONES.md`, sección 5
 
 Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se preguntan al llegar a ese paso (opciones con pros y contras; decide el usuario).
 
@@ -18,17 +18,21 @@ Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una
 - Al final: actualizar el README con lo que haya quedado adentro y hacer el Paso 11.
 
 ## Mapa de changes de OpenSpec
-Un change por capacidad (opción A, variante intermedia). Los pasos 0-1 y 9-11 van sin change.
+Un change por capacidad (opción A, variante intermedia), más los 4 extras del cambio de alcance (filas 8 a 11). Los pasos 0-1 y 9-11 van sin change.
 
-| # | Change | Capability | Paso |
-|---|---|---|---|
-| 1 | `add-client-accounts` | `client-accounts` | 2 |
-| 2 | `add-faq-search` | `faq-search` | 3 |
-| 3 | `add-sensitive-data-filter` | `sensitive-data-filter` | 4 |
-| 4 | `add-assistant-agent` | `assistant-agent` + `terminal-channel` | 5 |
-| 5 | `add-conversation-history` | `conversation-history` | 6 |
-| 6 | `add-human-escalation` | `human-escalation` | 7 |
-| 7 | `add-telegram-channel` | `telegram-channel` | 8 |
+| # | Change | Capability | Paso | Estado |
+|---|---|---|---|---|
+| 1 | `add-client-accounts` | `client-accounts` | 2 | Archivado |
+| 2 | `add-faq-search` | `faq-search` | 3 | Archivado |
+| 3 | `add-sensitive-data-filter` | `sensitive-data-filter` | 4 | Archivado |
+| 4 | `add-assistant-agent` | `assistant-agent` + `terminal-channel` | 5 | Archivado |
+| 5 | `add-conversation-history` | `conversation-history` | 6 | Pasa a "con más tiempo" |
+| 6 | `add-human-escalation` | `human-escalation` | 7 | Archivado |
+| 7 | `add-telegram-channel` | `telegram-channel` | 8 | Pasa a "con más tiempo" |
+| 8 | `add-unrecognized-movement` | `unrecognized-movement` | Extra 2 | Archivado |
+| 9 | `add-conversation-summary` | `ticket-conversation` | Extra 3 | Archivado |
+| 10 | `add-conversation-metrics` | `conversation-metrics` | Extra 4 | Archivado |
+| 11 | `add-monthly-summary` | `monthly-summary` | Extra 6 | Archivado |
 
 ## Estructura de carpetas
 Decidida en el Paso 1: proyecto `uv init --package`, Python 3.13 fijado en `.python-version` (si alguna dependencia falla, se baja a 3.12), módulos planos y `channels/` como única subcarpeta.
@@ -43,7 +47,9 @@ prueba-tecnica-delto/
     session.py           sesión de la conversación y comandos /login y /logout
     prompt.py            system prompt
     tools.py             definición y ejecución de las tools
-    tickets.py           tickets de derivación en SQLite y número de gestión
+    tickets.py           tickets en SQLite (derivación y movimiento no reconocido): número de gestión, y motivo y conversación ya enmascarados
+    metrics.py           métricas de cada turno en SQLite, sin texto del cliente ni del modelo
+    stats.py             comando nimbo-stats: totales y porcentajes de las métricas, en solo lectura
     agent.py             loop de tool calling y handle_message
     channels/
       terminal.py
