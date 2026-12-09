@@ -98,6 +98,7 @@ Dependencias entre módulos (sin ciclos):
 - **Elegida: esfuerzo `low`.** Pros: más rápido y barato, y alcanza para un bot de atención. Contras: puede razonar menos en un caso borde; si falla en las pruebas manuales, se sube a `medium`.
 - Alternativa: `medium`, el de defecto. Pros: piensa más. Contras: más latencia y costo por mensaje.
 - Si la versión instalada del SDK no acepta `output_config` como parámetro, se manda por `extra_body`. Se verifica en la tarea 1.2.
+  - **Verificado (tarea 1.2, `anthropic` 2.18.0):** `messages.create` acepta `output_config`, `thinking`, `tools` y `system` como parámetros, así que no hace falta `extra_body`. `temperature` ya no es parámetro de `create` en esta versión: pasarla al cliente real falla antes de llegar a la API. `anthropic.types.Message` se construye con `ThinkingBlock`, `TextBlock` y `ToolUseBlock` sin red (lo usa el falso de la decisión 13). `APIStatusError` y `APIConnectionError` heredan de `APIError` (decisión 11).
 
 ### 6. Formato de las tools (JSON con texto ya formateado)
 - **Elegida: B, JSON con montos y fechas en texto**, armado con `json.dumps(..., ensure_ascii=False)` para que las tildes viajen legibles. Las claves van en inglés, porque son identificadores.
@@ -139,7 +140,7 @@ Dependencias entre módulos (sin ciclos):
   - Login no válido: `No encontré un cliente con ese teléfono. Escribilo con el código de país y el "+", por ejemplo: /login +54911…`
   - Logout: `Cerraste la sesión. Para volver a consultar tus cuentas, usá /login.`
   - Logout sin sesión: `No hay ninguna sesión abierta.`
-  - Comando desconocido: `No conozco ese comando. Usá /login seguido de tu teléfono para identificarte, o /logout para cerrar la sesión.`
+  - Comando desconocido: `No conozco ese comando. Los comandos válidos son /login +54911… (para identificarte con tu teléfono) y /logout (para cerrar la sesión).`
 
 ### 9. Advertencias, error y búsqueda sin resultados (textos fijos)
 - **Elegida: textos fijos en código** (decisión de 1.25). La alternativa descartada es que los escriba el LLM.

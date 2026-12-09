@@ -2,8 +2,8 @@
 
 ## 1. Dependencia del SDK
 
-- [ ] 1.1 Agregar el SDK con `uv add anthropic` (actualiza `pyproject.toml` y `uv.lock`); verificar con `uv run python -c "import anthropic; print(anthropic.__version__)"` y con `uv run pytest` en verde (nada de lo existente se rompe)
-- [ ] 1.2 Con un script en el scratchpad, sin llamar a la API, confirmar en la versión instalada: que `client.messages.create` acepta `output_config` (si no, anotar que va por `extra_body`) y que se pueden construir `anthropic.types.Message` con `TextBlock`, `ToolUseBlock` y `ThinkingBlock` (lo necesita el falso del grupo 4). Anotar el resultado en `design.md`, decisiones 5 y 13, si cambia algo
+- [x] 1.1 Agregar el SDK con `uv add anthropic` (actualiza `pyproject.toml` y `uv.lock`); verificar con `uv run python -c "import anthropic; print(anthropic.__version__)"` y con `uv run pytest` en verde (nada de lo existente se rompe)
+- [x] 1.2 Con un script en el scratchpad, sin llamar a la API, confirmar en la versión instalada: que `client.messages.create` acepta `output_config` (si no, anotar que va por `extra_body`) y que se pueden construir `anthropic.types.Message` con `TextBlock`, `ToolUseBlock` y `ThinkingBlock` (lo necesita el falso del grupo 4). Anotar el resultado en `design.md`, decisiones 5 y 13, si cambia algo
 - [ ] 1.3 Revisión del usuario y commit
 
 ## 2. Sesión y comandos

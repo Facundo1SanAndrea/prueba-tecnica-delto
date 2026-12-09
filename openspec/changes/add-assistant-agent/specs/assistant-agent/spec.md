@@ -19,7 +19,7 @@ El sistema SHALL procesar cada mensaje del cliente en este orden: primero, si es
 
 #### Scenario: Comando desconocido
 - **WHEN** el cliente escribe `/ayuda`
-- **THEN** el sistema responde un mensaje fijo con los comandos disponibles (`/login` y `/logout`) y no llama al LLM
+- **THEN** el sistema responde un mensaje fijo que lista los comandos válidos (`/login +54911…` y `/logout`) y no llama al LLM
 
 #### Scenario: Mensaje común
 - **WHEN** el cliente escribe "¿cuánto tarda en llegar la tarjeta?"
