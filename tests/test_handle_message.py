@@ -4,11 +4,15 @@ import inspect
 import json
 import logging
 
+import anthropic
+import httpx2
 import pytest
 from fakes import FakeLLM, FakeRetriever, text_response, tool_use_response
 
+from nimbo import agent
 from nimbo.agent import (
     ERROR_MESSAGE,
+    TICKET_NOTICE,
     WARNING_ORDER,
     WARNINGS,
     Assistant,
@@ -18,6 +22,8 @@ from nimbo.agent import (
 from nimbo.clients import Client, load_clients
 from nimbo.sensitive import CARD_MASK, CODE_MASK, PASSWORD_MASK, SensitiveKind
 from nimbo.session import LOGIN_NOT_FOUND, LOGIN_OK, LOGOUT_OK, UNKNOWN_COMMAND, Session
+from nimbo.tickets import connect
+from nimbo.tools import ToolOutcome, open_ticket
 
 CARD = "4111 1111 1111 1111"  # passes Luhn
 LUCIA_PHONE = "+5491155550001"
@@ -34,7 +40,7 @@ def clients() -> list[Client]:
 
 def _assistant(llm: FakeLLM, clients: list[Client], retriever=None) -> Assistant:
     retriever = retriever or FakeRetriever([("tarjetas.md", "Pérdida o robo", "Bloqueala.")])
-    return Assistant(llm=llm, retriever=retriever, clients=clients)
+    return Assistant(llm=llm, retriever=retriever, clients=clients, db=connect(":memory:"))
 
 
 def _sent_text(request) -> str:
@@ -342,3 +348,114 @@ def test_keyboard_interrupt_is_not_swallowed(clients):
 
     with pytest.raises(KeyboardInterrupt):
         handle_message(_assistant(llm, clients), Session(), "hola")
+
+
+# --- Ticket confirmations: one per ticket opened in the turn ----------------
+
+ESCALATE = (
+    "escalate_to_human",
+    {"reason": "Quiere hacer un reclamo por un débito.", "category": "reclamo"},
+)
+
+
+def _notice(number: str) -> str:
+    return TICKET_NOTICE.format(number=number)
+
+
+def _ticket_numbers(assistant: Assistant) -> list[str]:
+    return [row[0] for row in assistant.db.execute("SELECT number FROM tickets ORDER BY id")]
+
+
+def _server_error() -> anthropic.APIError:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx2.Response(500, request=request)
+    return anthropic.InternalServerError("server error", response=response, body=None)
+
+
+def test_the_turn_that_opens_a_ticket_shows_its_confirmation(clients):
+    llm = FakeLLM([tool_use_response(ESCALATE), text_response("Listo, te derivé.")])
+    assistant = _assistant(llm, clients)
+    session = Session()
+
+    reply = handle_message(assistant, session, "quiero hacer un reclamo")
+
+    [number] = _ticket_numbers(assistant)
+    assert reply == Reply(warnings=(), text="Listo, te derivé.", ticket_notices=(_notice(number),))
+    # The confirmation is for the client only: not in the history.
+    assert number not in json.dumps(session.history, ensure_ascii=False)
+
+
+def test_a_second_escalation_shows_no_new_confirmation(clients):
+    llm = FakeLLM(
+        [
+            tool_use_response(ESCALATE),
+            text_response("Te derivé."),
+            tool_use_response(ESCALATE),
+            text_response("Ya tenés un número de gestión."),
+        ]
+    )
+    assistant = _assistant(llm, clients)
+    session = Session()
+    handle_message(assistant, session, "quiero hacer un reclamo")
+
+    reply = handle_message(assistant, session, "¿me derivás de nuevo?")
+
+    assert reply.ticket_notices == ()
+    assert len(_ticket_numbers(assistant)) == 1
+
+
+@pytest.mark.parametrize("failure", [_server_error(), RuntimeError("boom")])
+def test_a_ticket_is_confirmed_even_if_the_turn_then_fails(clients, failure):
+    # An API error ends run_turn; any other error ends handle_message's try.
+    llm = FakeLLM([tool_use_response(ESCALATE), failure])
+    assistant = _assistant(llm, clients)
+
+    reply = handle_message(assistant, Session(), "quiero hacer un reclamo")
+
+    [number] = _ticket_numbers(assistant)
+    assert reply.text == ERROR_MESSAGE
+    assert reply.ticket_notices == (_notice(number),)
+
+
+def test_two_tickets_in_one_turn_give_two_confirmations_in_order(clients, monkeypatch):
+    # A tool that opens two tickets, like a later feature could (fraud alert and claim).
+    def run_two_tickets(name, tool_input, session, retriever, db):
+        open_ticket(session, db, category="reclamo", priority="alta", reason="Primero.")
+        open_ticket(session, db, category="reclamo", priority="alta", reason="Segundo.")
+        return ToolOutcome(content="{}")
+
+    llm = FakeLLM([tool_use_response(ESCALATE), text_response("Abrí dos casos.")])
+    assistant = _assistant(llm, clients)
+    monkeypatch.setattr(agent, "run_tool", run_two_tickets)
+
+    reply = handle_message(assistant, Session(), "me vaciaron la cuenta")
+
+    first, second = _ticket_numbers(assistant)
+    assert reply.ticket_notices == (_notice(first), _notice(second))
+
+
+def test_a_turn_without_tickets_does_not_repeat_older_confirmations(clients):
+    llm = FakeLLM([text_response("Hola.")])
+    session = Session()
+    # Left over from a turn that never finished (for example, Ctrl+C in the middle).
+    session.new_tickets.append("NIM-K7Q4M2")
+
+    reply = handle_message(_assistant(llm, clients), session, "hola")
+
+    assert reply.ticket_notices == ()
+
+
+def test_a_command_reply_has_no_confirmations(clients):
+    session = Session()
+    session.new_tickets.append("NIM-K7Q4M2")
+
+    reply = handle_message(_assistant(FakeLLM([]), clients), session, "/logout")
+
+    assert reply.ticket_notices == ()
+
+
+def test_the_confirmation_text_is_fixed():
+    assert _notice("NIM-K7Q4M2") == (
+        "Tu número de gestión es NIM-K7Q4M2. "
+        "Con ese número podés seguir tu consulta con el equipo de atención."
+    )

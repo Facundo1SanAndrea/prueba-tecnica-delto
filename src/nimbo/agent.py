@@ -9,6 +9,7 @@ message; the technical detail goes to the log.
 """
 
 import logging
+import sqlite3
 import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -38,6 +39,12 @@ ERROR_MESSAGE = (
     "Perdón, no pude responder tu mensaje. Probá de nuevo en unos minutos. "
     "Si es urgente, llamá al 0800-555-6462."
 )
+# Fixed confirmation, one per ticket opened in the turn. No schedule in it: it
+# does not repeat data from the FAQ.
+TICKET_NOTICE = (
+    "Tu número de gestión es {number}. "
+    "Con ese número podés seguir tu consulta con el equipo de atención."
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +60,7 @@ class Assistant:
     llm: anthropic.Anthropic
     retriever: Retriever
     clients: Sequence[Client]
+    db: sqlite3.Connection
 
 
 # Fixed warnings, written here and never by the LLM: one per kind of data found.
@@ -76,10 +84,11 @@ WARNING_ORDER = (SensitiveKind.CARD, SensitiveKind.PASSWORD, SensitiveKind.CODE)
 
 @dataclass(frozen=True)
 class Reply:
-    """What a channel shows: the warnings first, then the text."""
+    """What a channel shows: the warnings first, then the text, then the ticket confirmations."""
 
     warnings: tuple[str, ...]
     text: str
+    ticket_notices: tuple[str, ...] = ()
 
 
 def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
@@ -90,7 +99,12 @@ def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
     masked text, and the warnings go only to the client. Any unexpected error
     (not only from the API: a bug in a tool, say) gives ERROR_MESSAGE, keeping
     the warnings already found, so one bad message never ends the conversation.
+
+    One confirmation per ticket opened during the turn, by any tool, also when
+    the turn fails: the ticket exists anyway and the client needs its number.
     """
+    # Only this turn's tickets: whatever a previous turn left is not shown again.
+    session.new_tickets.clear()
     warnings: tuple[str, ...] = ()
     try:
         command_reply = handle_command(session, text, assistant.clients)
@@ -101,8 +115,9 @@ def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
         answer = run_turn(assistant, session, filtered.text)
     except Exception as error:
         _log_unexpected_error(error)
-        return Reply(warnings=warnings, text=ERROR_MESSAGE)
-    return Reply(warnings=warnings, text=answer)
+        answer = ERROR_MESSAGE
+    notices = tuple(TICKET_NOTICE.format(number=number) for number in session.new_tickets)
+    return Reply(warnings=warnings, text=answer, ticket_notices=notices)
 
 
 def run_turn(assistant: Assistant, session: Session, masked_text: str) -> str:
@@ -152,7 +167,7 @@ def run_turn(assistant: Assistant, session: Session, masked_text: str) -> str:
         results: list[ToolResultBlockParam] = []
         for call in tool_calls:
             tool_input = call.input if isinstance(call.input, dict) else {}
-            outcome = run_tool(call.name, tool_input, session, assistant.retriever)
+            outcome = run_tool(call.name, tool_input, session, assistant.retriever, assistant.db)
             results.append(
                 {
                     "type": "tool_result",

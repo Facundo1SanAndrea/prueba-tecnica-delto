@@ -38,6 +38,11 @@ class Session:
 
     client: Client | None = None
     history: list[MessageParam] = field(default_factory=list)
+    # The ticket of escalate_to_human in this conversation: one per conversation.
+    ticket_number: str | None = None
+    # Every ticket opened during the current turn, by any tool, in order. The
+    # core empties it when a turn starts and shows one confirmation per number.
+    new_tickets: list[str] = field(default_factory=list)
 
 
 def handle_command(session: Session, text: str, clients: Iterable[Client]) -> str | None:
@@ -70,6 +75,7 @@ def _login(session: Session, phone: str, clients: Iterable[Client]) -> str:
     # clients: one client's data must never stay in another one's context.
     session.client = client
     session.history.clear()
+    session.ticket_number = None
     return LOGIN_OK.format(name=client.name)
 
 
@@ -78,4 +84,5 @@ def _logout(session: Session) -> str:
     had_client = session.client is not None
     session.client = None
     session.history.clear()
+    session.ticket_number = None
     return LOGOUT_OK if had_client else LOGOUT_NO_SESSION

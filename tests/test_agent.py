@@ -27,6 +27,7 @@ from nimbo.agent import (
 from nimbo.clients import Client, load_clients
 from nimbo.prompt import SYSTEM_PROMPT
 from nimbo.session import Session
+from nimbo.tickets import connect
 from nimbo.tools import UNAVAILABLE_TOOL_ERROR
 
 # A client message that must never show up in a log.
@@ -45,7 +46,7 @@ def lucia_session(clients) -> Session:
 
 def _assistant(llm: FakeLLM, clients: list[Client]) -> Assistant:
     retriever = FakeRetriever([("tarjetas.md", "Tarjetas > Pérdida o robo", "Bloqueala.")])
-    return Assistant(llm=llm, retriever=retriever, clients=clients)
+    return Assistant(llm=llm, retriever=retriever, clients=clients, db=connect(":memory:"))
 
 
 def _tool_names(request) -> list[str]:
@@ -97,20 +98,25 @@ def test_system_prompt_is_the_same_with_and_without_a_client(clients, lucia_sess
 # --- Tools offered according to the session ---
 
 
-def test_without_a_client_only_search_faq_is_offered(clients):
+def test_without_a_client_no_account_tools_are_offered(clients):
     llm = FakeLLM([text_response("Identificate con /login.")])
 
     run_turn(_assistant(llm, clients), Session(), "¿cuál es mi saldo?")
 
-    assert _tool_names(llm.requests[0]) == ["search_faq"]
+    assert _tool_names(llm.requests[0]) == ["search_faq", "escalate_to_human"]
 
 
-def test_with_a_client_the_three_tools_are_offered(clients, lucia_session):
+def test_with_a_client_the_four_tools_are_offered(clients, lucia_session):
     llm = FakeLLM([text_response("ok")])
 
     run_turn(_assistant(llm, clients), lucia_session, "hola")
 
-    assert _tool_names(llm.requests[0]) == ["search_faq", "get_balance", "get_movements"]
+    assert _tool_names(llm.requests[0]) == [
+        "search_faq",
+        "escalate_to_human",
+        "get_balance",
+        "get_movements",
+    ]
 
 
 def test_account_tool_asked_without_a_client_gets_an_error_result(clients):
@@ -233,7 +239,9 @@ class _CountingRetriever(FakeRetriever):
 def test_tools_of_the_request_that_is_cut_are_not_run(clients):
     script = [tool_use_response(("search_faq", {"query": "robo"})) for _ in range(6)]
     retriever = _CountingRetriever()
-    assistant = Assistant(llm=FakeLLM(script), retriever=retriever, clients=clients)
+    assistant = Assistant(
+        llm=FakeLLM(script), retriever=retriever, clients=clients, db=connect(":memory:")
+    )
 
     assert run_turn(assistant, Session(), "robo") == ERROR_MESSAGE
     assert retriever.searches == 5  # the 6th request asked for a tool, but it never ran

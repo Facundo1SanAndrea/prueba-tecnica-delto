@@ -13,9 +13,10 @@ import anthropic
 
 from nimbo.agent import Assistant, Reply, handle_message
 from nimbo.clients import load_clients
-from nimbo.config import load_env
+from nimbo.config import db_path, load_env
 from nimbo.faq import KeywordRetriever
 from nimbo.session import Session
+from nimbo.tickets import connect
 
 API_KEY_ENV_VAR = "ANTHROPIC_API_KEY"
 # A short timeout and few retries: a stuck request should end in the fixed
@@ -56,9 +57,11 @@ def main() -> None:
 
 
 def build_assistant() -> Assistant:
-    """The real dependencies: the Anthropic client, the FAQ and the clients."""
+    """The real dependencies: the Anthropic client, the FAQ, the clients and the tickets."""
     llm = anthropic.Anthropic(timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
-    return Assistant(llm=llm, retriever=KeywordRetriever(), clients=load_clients())
+    return Assistant(
+        llm=llm, retriever=KeywordRetriever(), clients=load_clients(), db=connect(db_path())
+    )
 
 
 def _chat(assistant: Assistant, session: Session) -> None:
@@ -70,8 +73,10 @@ def _chat(assistant: Assistant, session: Session) -> None:
 
 
 def _show(reply: Reply) -> None:
-    """Warnings first, then the answer, and a blank line before the next prompt."""
+    """Warnings first, then the answer, then the ticket confirmations, and a blank line."""
     for warning in reply.warnings:
         print(warning)
     print(reply.text)
+    for notice in reply.ticket_notices:
+        print(notice)
     print()

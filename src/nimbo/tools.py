@@ -8,6 +8,7 @@ Results are JSON with amounts and dates already formatted as text.
 
 import datetime
 import json
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -25,10 +26,12 @@ from nimbo.clients import (
 )
 from nimbo.faq import Retriever
 from nimbo.session import Session
+from nimbo.tickets import ESCALATION_CATEGORIES, PRIORITY_NORMAL, create_ticket
 
 SEARCH_FAQ = "search_faq"
 GET_BALANCE = "get_balance"
 GET_MOVEMENTS = "get_movements"
+ESCALATE_TO_HUMAN = "escalate_to_human"
 
 SEARCH_FAQ_TOOL: ToolParam = {
     "name": SEARCH_FAQ,
@@ -85,6 +88,34 @@ GET_MOVEMENTS_TOOL: ToolParam = {
     },
 }
 
+ESCALATE_TO_HUMAN_TOOL: ToolParam = {
+    "name": ESCALATE_TO_HUMAN,
+    "description": (
+        "Deriva la consulta a una persona del equipo de atención de Banco Nimbo: crea un "
+        "ticket y devuelve su número de gestión. Usala solo si el cliente lo pidió o aceptó "
+        "que lo derives. No recibe datos del cliente: el ticket queda a nombre del cliente "
+        "identificado en esta conversación, si lo hay."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "reason": {
+                "type": "string",
+                "description": "Qué necesita el cliente, en una o dos oraciones.",
+            },
+            "category": {
+                "type": "string",
+                "enum": list(ESCALATION_CATEGORIES),
+                "description": (
+                    "reclamo: un reclamo del cliente; sin_informacion: una consulta que no "
+                    "pudiste responder; pedido_de_persona: el cliente pidió hablar con una persona."
+                ),
+            },
+        },
+        "required": ["reason", "category"],
+    },
+}
+
 NO_FAQ_RESULTS = (
     "No se encontró información en el FAQ para esa búsqueda. Si todavía no lo hiciste, "
     "probá una vez más con otras palabras, las que usaría el banco. Si tampoco hay "
@@ -98,6 +129,10 @@ NO_MOVEMENTS_NOTE = "No hay movimientos para mostrar."
 LIMIT_ERROR = f"limit inválido: tiene que ser un número entero entre 1 y {MAX_MOVEMENTS_LIMIT}."
 CURRENCY_ERROR = "currency inválido: tiene que ser un código de moneda, por ejemplo ARS o USD."
 QUERY_ERROR = "query inválido: tiene que ser el texto a buscar."
+CATEGORY_ERROR = (
+    f"category inválido: tiene que ser una de estas: {', '.join(ESCALATION_CATEGORIES)}."
+)
+REASON_ERROR = "reason inválido: tiene que ser un texto con el motivo de la derivación."
 UNAVAILABLE_TOOL_ERROR = "La herramienta {name} no está disponible en esta conversación."
 
 
@@ -110,14 +145,19 @@ class ToolOutcome:
 
 
 def tool_definitions(session: Session) -> list[ToolParam]:
-    """Tools offered to the LLM: only search_faq until a client is identified."""
+    """Tools offered to the LLM: the account tools only once a client is identified."""
+    tools = [SEARCH_FAQ_TOOL, ESCALATE_TO_HUMAN_TOOL]
     if session.client is None:
-        return [SEARCH_FAQ_TOOL]
-    return [SEARCH_FAQ_TOOL, GET_BALANCE_TOOL, GET_MOVEMENTS_TOOL]
+        return tools
+    return [*tools, GET_BALANCE_TOOL, GET_MOVEMENTS_TOOL]
 
 
 def run_tool(
-    name: str, tool_input: Mapping[str, Any], session: Session, retriever: Retriever
+    name: str,
+    tool_input: Mapping[str, Any],
+    session: Session,
+    retriever: Retriever,
+    db: sqlite3.Connection,
 ) -> ToolOutcome:
     """Run one tool call from the LLM and return its result.
 
@@ -130,10 +170,29 @@ def run_tool(
         return ToolOutcome(UNAVAILABLE_TOOL_ERROR.format(name=name), is_error=True)
     if name == SEARCH_FAQ:
         return _search_faq(tool_input, retriever)
+    if name == ESCALATE_TO_HUMAN:
+        return _escalate(tool_input, session, db)
     # Account tools are only offered with a client, so session.client is set here.
     if name == GET_BALANCE:
         return _get_balance(session.client)
     return _get_movements(session.client, tool_input)
+
+
+def open_ticket(
+    session: Session, db: sqlite3.Connection, *, category: str, priority: str, reason: str
+) -> str:
+    """Open a ticket for the client of the session and note it for this turn's confirmations.
+
+    Every tool that opens a ticket goes through here: the client always comes
+    from the session (None if nobody is identified), never from the LLM, and
+    the core shows one confirmation per number in session.new_tickets.
+    """
+    client_id = session.client.id if session.client is not None else None
+    number = create_ticket(
+        db, client_id=client_id, category=category, priority=priority, reason=reason
+    )
+    session.new_tickets.append(number)
+    return number
 
 
 def format_date(date: datetime.date) -> str:
@@ -157,6 +216,26 @@ def _search_faq(tool_input: Mapping[str, Any], retriever: Retriever) -> ToolOutc
             ]
         }
     )
+
+
+def _escalate(
+    tool_input: Mapping[str, Any], session: Session, db: sqlite3.Connection
+) -> ToolOutcome:
+    category = tool_input.get("category")
+    if not isinstance(category, str) or category not in ESCALATION_CATEGORIES:
+        return ToolOutcome(CATEGORY_ERROR, is_error=True)
+    reason = tool_input.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return ToolOutcome(REASON_ERROR, is_error=True)
+    # One ticket per conversation: a second call gets the same number, and no
+    # new confirmation (nothing is added to session.new_tickets).
+    if session.ticket_number is not None:
+        return _json({"ticket_number": session.ticket_number, "already_created": True})
+    # The priority is fixed here; a "priority" (or "client_id") in the input is ignored.
+    session.ticket_number = open_ticket(
+        session, db, category=category, priority=PRIORITY_NORMAL, reason=reason.strip()
+    )
+    return _json({"ticket_number": session.ticket_number, "already_created": False})
 
 
 def _get_balance(client: Client) -> ToolOutcome:

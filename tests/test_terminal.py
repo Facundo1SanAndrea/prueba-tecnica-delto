@@ -7,10 +7,12 @@ import sys
 import pytest
 from fakes import FakeLLM, FakeRetriever, text_response
 
-from nimbo.agent import WARNINGS, Assistant
+from nimbo.agent import WARNINGS, Assistant, Reply
 from nimbo.channels import terminal
 from nimbo.clients import load_clients
+from nimbo.config import DB_PATH_ENV_VAR
 from nimbo.sensitive import SensitiveKind
+from nimbo.tickets import connect
 
 CARD = "4111 1111 1111 1111"
 
@@ -30,7 +32,10 @@ def _use_fake_llm(monkeypatch, script) -> FakeLLM:
     """Make main() build its Assistant around a FakeLLM instead of the real client."""
     llm = FakeLLM(script)
     assistant = Assistant(
-        llm=llm, retriever=FakeRetriever([("a.md", "Título", "Texto.")]), clients=load_clients()
+        llm=llm,
+        retriever=FakeRetriever([("a.md", "Título", "Texto.")]),
+        clients=load_clients(),
+        db=connect(":memory:"),
     )
     monkeypatch.setattr(terminal, "build_assistant", lambda: assistant)
     return llm
@@ -111,7 +116,9 @@ def test_with_a_key_it_shows_the_welcome(monkeypatch, capsys, with_key):
     assert "Ctrl+C" in terminal.WELCOME
 
 
-def test_the_real_client_has_a_short_timeout_and_two_retries(with_key):
+def test_the_real_client_has_a_short_timeout_and_two_retries(with_key, monkeypatch, tmp_path):
+    # The real build opens the tickets database: never the repo's nimbo.db in a test.
+    monkeypatch.setenv(DB_PATH_ENV_VAR, str(tmp_path / "tickets.db"))
     assistant = terminal.build_assistant()
 
     assert terminal.API_TIMEOUT_SECONDS == 30.0
@@ -167,9 +174,10 @@ def test_the_session_lasts_the_whole_chat(monkeypatch, capsys, with_key):
 
     terminal.main()
 
-    # The second line was answered with Lucía still identified: three tools offered.
+    # The second line was answered with Lucía still identified: the account tools are offered.
     assert [tool["name"] for tool in llm.requests[0]["tools"]] == [
         "search_faq",
+        "escalate_to_human",
         "get_balance",
         "get_movements",
     ]
@@ -199,3 +207,17 @@ def test_ctrl_c_while_waiting_for_the_answer_also_says_goodbye(monkeypatch, caps
     _run_main()
 
     assert capsys.readouterr().out.rstrip().endswith(terminal.GOODBYE)
+
+
+def test_ticket_confirmations_are_printed_after_the_answer(monkeypatch, capsys, with_key):
+    _use_fake_llm(monkeypatch, [])
+    reply = Reply(
+        warnings=(), text="Te derivé.", ticket_notices=("Confirmación 1", "Confirmación 2")
+    )
+    monkeypatch.setattr(terminal, "handle_message", lambda assistant, session, text: reply)
+    _type(monkeypatch, "quiero hablar con una persona")
+
+    _run_main()
+
+    out = capsys.readouterr().out
+    assert out.index("Te derivé.") < out.index("Confirmación 1") < out.index("Confirmación 2")

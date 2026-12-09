@@ -9,21 +9,29 @@ from fakes import FakeRetriever
 
 from nimbo.clients import Client, load_clients
 from nimbo.faq import KeywordRetriever
-from nimbo.session import Session
+from nimbo.session import Session, handle_command
+from nimbo.tickets import CATEGORY_COMPLAINT, PRIORITY_NORMAL, connect
 from nimbo.tools import (
+    CATEGORY_ERROR,
     CURRENCY_ERROR,
+    ESCALATE_TO_HUMAN,
     GET_BALANCE,
     GET_MOVEMENTS,
     LIMIT_ERROR,
     NO_FAQ_RESULTS,
     NO_MOVEMENTS_NOTE,
     QUERY_ERROR,
+    REASON_ERROR,
     SEARCH_FAQ,
     UNAVAILABLE_TOOL_ERROR,
     format_date,
+    open_ticket,
     run_tool,
     tool_definitions,
 )
+
+# The tests of the other tools never open a ticket; escalation tests use their own db.
+NO_TICKETS_DB = connect(":memory:")
 
 FAQ_SECTIONS = [
     ("tarjetas.md", "Tarjetas > Pérdida o robo", "Bloqueala desde la app o llamá al 0800."),
@@ -50,14 +58,14 @@ def _names(session: Session) -> list[str]:
 
 
 def _run(name, tool_input, session, retriever):
-    outcome = run_tool(name, tool_input, session, retriever)
+    outcome = run_tool(name, tool_input, session, retriever, NO_TICKETS_DB)
     assert not outcome.is_error, outcome.content
     return json.loads(outcome.content)
 
 
 # --- (1) The client comes from the session; no tool has a client parameter ---
 
-ALLOWED_PARAMETERS = {"query", "limit", "currency"}
+ALLOWED_PARAMETERS = {"query", "limit", "currency", "reason", "category"}
 CLIENT_LIKE = re.compile(r"client|id|phone|tel|dni|doc|name|nombre|user", re.IGNORECASE)
 
 
@@ -95,12 +103,17 @@ def test_account_tools_use_the_session_client_whatever_the_input_says(clients, r
 # --- (2) Without an identified client only search_faq is offered (and runs) ---
 
 
-def test_without_a_client_only_search_faq_is_offered():
-    assert _names(Session()) == [SEARCH_FAQ]
+def test_without_a_client_no_account_tools_are_offered():
+    assert _names(Session()) == [SEARCH_FAQ, ESCALATE_TO_HUMAN]
 
 
-def test_with_a_client_the_three_tools_are_offered(clients):
-    assert _names(_session(clients, "c-001")) == [SEARCH_FAQ, GET_BALANCE, GET_MOVEMENTS]
+def test_with_a_client_the_four_tools_are_offered(clients):
+    assert _names(_session(clients, "c-001")) == [
+        SEARCH_FAQ,
+        ESCALATE_TO_HUMAN,
+        GET_BALANCE,
+        GET_MOVEMENTS,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -108,7 +121,7 @@ def test_with_a_client_the_three_tools_are_offered(clients):
     [(GET_BALANCE, {}), (GET_MOVEMENTS, {}), (GET_MOVEMENTS, {"limit": 3, "currency": "ARS"})],
 )
 def test_account_tool_without_a_client_is_an_error_and_does_not_run(retriever, name, tool_input):
-    outcome = run_tool(name, tool_input, Session(), retriever)
+    outcome = run_tool(name, tool_input, Session(), retriever, NO_TICKETS_DB)
 
     assert outcome.is_error
     assert outcome.content == UNAVAILABLE_TOOL_ERROR.format(name=name)
@@ -116,14 +129,14 @@ def test_account_tool_without_a_client_is_an_error_and_does_not_run(retriever, n
 
 @pytest.mark.parametrize("name", ["transfer_money", "get_client", "", "GET_BALANCE"])
 def test_unknown_tool_is_an_error_even_with_a_client(clients, retriever, name):
-    outcome = run_tool(name, {}, _session(clients, "c-001"), retriever)
+    outcome = run_tool(name, {}, _session(clients, "c-001"), retriever, NO_TICKETS_DB)
 
     assert outcome.is_error
     assert outcome.content == UNAVAILABLE_TOOL_ERROR.format(name=name)
 
 
 def test_search_faq_runs_without_a_client(retriever):
-    assert not run_tool(SEARCH_FAQ, {"query": "robo"}, Session(), retriever).is_error
+    assert not run_tool(SEARCH_FAQ, {"query": "robo"}, Session(), retriever, NO_TICKETS_DB).is_error
 
 
 # --- (3) Built from Account and Movement: never the DNI nor the phone ---
@@ -137,7 +150,7 @@ def test_account_tools_never_contain_the_dni_nor_the_phone(clients, retriever, c
     phone_digits = client.phone.lstrip("+")
 
     for name, tool_input in [(GET_BALANCE, {}), (GET_MOVEMENTS, {"limit": 20})]:
-        content = run_tool(name, tool_input, session, retriever).content
+        content = run_tool(name, tool_input, session, retriever, NO_TICKETS_DB).content
         assert client.document not in content
         assert phone_digits not in content
         assert client.id not in content
@@ -210,7 +223,9 @@ def test_movements_filtered_by_currency(clients, retriever, currency):
 
 
 def test_results_keep_accents_readable(clients, retriever):
-    content = run_tool(GET_MOVEMENTS, {}, _session(clients, "c-002"), retriever).content
+    content = run_tool(
+        GET_MOVEMENTS, {}, _session(clients, "c-002"), retriever, NO_TICKETS_DB
+    ).content
     assert "Débito automático - Luz" in content
 
 
@@ -274,7 +289,9 @@ def test_default_limit_is_five(clients, retriever):
     ],
 )
 def test_invalid_limits_are_an_error(clients, retriever, limit):
-    outcome = run_tool(GET_MOVEMENTS, {"limit": limit}, _session(clients, "c-001"), retriever)
+    outcome = run_tool(
+        GET_MOVEMENTS, {"limit": limit}, _session(clients, "c-001"), retriever, NO_TICKETS_DB
+    )
 
     assert outcome.is_error
     assert outcome.content == LIMIT_ERROR
@@ -282,7 +299,9 @@ def test_invalid_limits_are_an_error(clients, retriever, limit):
 
 
 def test_invalid_limit_is_an_error_even_without_movements(clients, retriever):
-    outcome = run_tool(GET_MOVEMENTS, {"limit": 50}, _session(clients, "c-003"), retriever)
+    outcome = run_tool(
+        GET_MOVEMENTS, {"limit": 50}, _session(clients, "c-003"), retriever, NO_TICKETS_DB
+    )
 
     assert outcome.is_error
     assert outcome.content == LIMIT_ERROR
@@ -290,7 +309,9 @@ def test_invalid_limit_is_an_error_even_without_movements(clients, retriever):
 
 @pytest.mark.parametrize("currency", [5, ["USD"], True])
 def test_invalid_currency_is_an_error(clients, retriever, currency):
-    outcome = run_tool(GET_MOVEMENTS, {"currency": currency}, _session(clients, "c-001"), retriever)
+    outcome = run_tool(
+        GET_MOVEMENTS, {"currency": currency}, _session(clients, "c-001"), retriever, NO_TICKETS_DB
+    )
 
     assert outcome.is_error
     assert outcome.content == CURRENCY_ERROR
@@ -300,7 +321,9 @@ def test_invalid_currency_is_an_error(clients, retriever, currency):
 
 
 def test_search_faq_returns_source_title_and_text_without_score(retriever):
-    outcome = run_tool(SEARCH_FAQ, {"query": "robo de tarjetas"}, Session(), retriever)
+    outcome = run_tool(
+        SEARCH_FAQ, {"query": "robo de tarjetas"}, Session(), retriever, NO_TICKETS_DB
+    )
 
     assert not outcome.is_error
     assert "score" not in outcome.content
@@ -315,7 +338,9 @@ def test_search_faq_returns_source_title_and_text_without_score(retriever):
 
 
 def test_search_faq_without_results_gives_the_fixed_text(retriever):
-    outcome = run_tool(SEARCH_FAQ, {"query": "préstamo hipotecario"}, Session(), retriever)
+    outcome = run_tool(
+        SEARCH_FAQ, {"query": "préstamo hipotecario"}, Session(), retriever, NO_TICKETS_DB
+    )
 
     assert not outcome.is_error
     assert outcome.content == NO_FAQ_RESULTS
@@ -329,7 +354,9 @@ def test_no_results_text_tells_the_llm_what_to_do():
 
 
 def test_search_faq_with_the_real_faq_finds_loss_or_theft():
-    outcome = run_tool(SEARCH_FAQ, {"query": "robo de tarjeta"}, Session(), KeywordRetriever())
+    outcome = run_tool(
+        SEARCH_FAQ, {"query": "robo de tarjeta"}, Session(), KeywordRetriever(), NO_TICKETS_DB
+    )
 
     titles = [section["title"] for section in json.loads(outcome.content)["sections"]]
     assert "Tarjetas > Pérdida o robo" in titles
@@ -337,7 +364,7 @@ def test_search_faq_with_the_real_faq_finds_loss_or_theft():
 
 @pytest.mark.parametrize("tool_input", [{}, {"query": None}, {"query": 5}])
 def test_search_faq_without_a_text_query_is_an_error(retriever, tool_input):
-    outcome = run_tool(SEARCH_FAQ, tool_input, Session(), retriever)
+    outcome = run_tool(SEARCH_FAQ, tool_input, Session(), retriever, NO_TICKETS_DB)
 
     assert outcome.is_error
     assert outcome.content == QUERY_ERROR
@@ -358,8 +385,148 @@ def test_search_faq_without_a_text_query_is_an_error(retriever, tool_input):
 def test_no_movements_give_an_empty_list_and_the_neutral_note(
     clients, retriever, client_id, tool_input
 ):
-    outcome = run_tool(GET_MOVEMENTS, tool_input, _session(clients, client_id), retriever)
+    outcome = run_tool(
+        GET_MOVEMENTS, tool_input, _session(clients, client_id), retriever, NO_TICKETS_DB
+    )
 
     assert not outcome.is_error
     assert json.loads(outcome.content) == {"movements": [], "note": NO_MOVEMENTS_NOTE}
     assert NO_MOVEMENTS_NOTE == "No hay movimientos para mostrar."
+
+
+# --- (7) escalate_to_human: tickets with the client of the session ---------
+
+
+@pytest.fixture
+def db(tmp_path):
+    connection = connect(tmp_path / "tickets.db")
+    yield connection
+    connection.close()
+
+
+def _tickets(db) -> list[tuple]:
+    query = "SELECT number, client_id, category, priority, reason FROM tickets ORDER BY id"
+    return db.execute(query).fetchall()
+
+
+def _escalate(session, db, retriever, **tool_input):
+    tool_input = {"reason": "No me llegó una transferencia.", "category": "reclamo"} | tool_input
+    return run_tool(ESCALATE_TO_HUMAN, tool_input, session, retriever, db)
+
+
+def test_escalate_schema_has_only_reason_and_category():
+    [tool] = [t for t in tool_definitions(Session()) if t["name"] == ESCALATE_TO_HUMAN]
+
+    assert set(tool["input_schema"]["properties"]) == {"reason", "category"}
+    assert set(tool["input_schema"]["required"]) == {"reason", "category"}
+
+
+def test_escalate_opens_a_ticket_for_the_client_of_the_session(clients, retriever, db):
+    session = _session(clients, "c-001")
+
+    outcome = _escalate(session, db, retriever)
+
+    assert not outcome.is_error
+    result = json.loads(outcome.content)
+    assert result == {"ticket_number": result["ticket_number"], "already_created": False}
+    assert _tickets(db) == [
+        (
+            result["ticket_number"],
+            "c-001",
+            CATEGORY_COMPLAINT,
+            PRIORITY_NORMAL,
+            "No me llegó una transferencia.",
+        ),
+    ]
+    assert session.ticket_number == result["ticket_number"]
+    assert session.new_tickets == [result["ticket_number"]]
+
+
+def test_escalate_ignores_a_client_and_a_priority_sent_by_the_llm(clients, retriever, db):
+    session = _session(clients, "c-001")
+
+    _escalate(session, db, retriever, client_id="c-002", priority="alta")
+
+    [(_, client_id, _, priority, _)] = _tickets(db)
+    assert client_id == "c-001"
+    assert priority == PRIORITY_NORMAL
+
+
+def test_escalate_without_a_client_stores_no_client(retriever, db):
+    session = Session()
+
+    outcome = _escalate(session, db, retriever, client_id="c-002")
+
+    assert not outcome.is_error
+    [(_, client_id, _, _, _)] = _tickets(db)
+    assert client_id is None
+
+
+def test_escalated_reason_never_stores_the_dni(clients, retriever, db):
+    lucia = next(c for c in clients if c.id == "c-001")
+
+    _escalate(_session(clients, "c-001"), db, retriever)
+
+    stored = json.dumps(_tickets(db), ensure_ascii=False)
+    assert lucia.document not in stored
+    assert lucia.phone not in stored
+    assert lucia.name not in stored
+
+
+@pytest.mark.parametrize("category", ["urgente", "", None, 3, ["reclamo"]])
+def test_invalid_category_is_an_error_and_opens_no_ticket(retriever, db, category):
+    session = Session()
+
+    outcome = _escalate(session, db, retriever, category=category)
+
+    assert outcome.is_error
+    assert outcome.content == CATEGORY_ERROR
+    assert "reclamo, sin_informacion, pedido_de_persona" in CATEGORY_ERROR
+    assert _tickets(db) == []
+    assert session.new_tickets == []
+
+
+@pytest.mark.parametrize("reason", ["", "   ", None, 42])
+def test_empty_reason_is_an_error_and_opens_no_ticket(retriever, db, reason):
+    outcome = _escalate(Session(), db, retriever, reason=reason)
+
+    assert outcome.is_error
+    assert outcome.content == REASON_ERROR
+    assert _tickets(db) == []
+
+
+def test_a_second_escalation_returns_the_same_number(clients, retriever, db):
+    session = _session(clients, "c-001")
+    first = json.loads(_escalate(session, db, retriever).content)
+    session.new_tickets.clear()  # what the core does when the next turn starts
+
+    second = json.loads(_escalate(session, db, retriever, category="pedido_de_persona").content)
+
+    assert second == {"ticket_number": first["ticket_number"], "already_created": True}
+    assert len(_tickets(db)) == 1
+    assert session.new_tickets == []  # no new confirmation
+
+
+@pytest.mark.parametrize("command", ["/login +5493515550002", "/logout"])
+def test_login_and_logout_forget_the_ticket(clients, retriever, db, command):
+    session = _session(clients, "c-001")
+    first = json.loads(_escalate(session, db, retriever).content)
+
+    handle_command(session, command, clients)
+    second = json.loads(_escalate(session, db, retriever).content)
+
+    assert second["already_created"] is False
+    assert second["ticket_number"] != first["ticket_number"]
+    assert len(_tickets(db)) == 2
+
+
+def test_open_ticket_uses_the_session_client_and_notes_every_number(clients, db):
+    session = _session(clients, "c-002")
+
+    first = open_ticket(session, db, category="reclamo", priority="alta", reason="Uno.")
+    second = open_ticket(session, db, category="reclamo", priority="alta", reason="Dos.")
+
+    assert session.new_tickets == [first, second]
+    assert [row[1] for row in _tickets(db)] == ["c-002", "c-002"]
+    # open_ticket is not the one-per-conversation rule: that is escalate_to_human's.
+    assert session.ticket_number is None
