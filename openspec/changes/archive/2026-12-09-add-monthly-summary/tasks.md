@@ -28,7 +28,7 @@
   - Límite (d): un mes o un cliente vacío da `sin_informacion` en el resumen, pero `get_movements` vacío da `con_datos` (ya conocido: límite b de la 1.29).
   - Los cuatro límites van a `DECISIONES.md` 1.31 y al README; no se corrigen.
 - [x] 3.2 Cierre: `uv run ruff format --check .`, `uv run ruff check .`, `uv run pytest` sin credenciales y `openspec validate add-monthly-summary --strict` en verde; `DECISIONES.md` (solo agregando: decisiones del explore, límites, resultado de la mutación); `PLAN.md` (feature 6); `CLAUDE.md` (estado actual)
-- [ ] 3.3 Revisión del usuario y commit
+- [x] 3.3 Revisión del usuario y commit (`eba6cf1`)
 
 ## Workflow follow-up
 
