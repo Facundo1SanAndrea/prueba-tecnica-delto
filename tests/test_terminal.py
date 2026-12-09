@@ -181,6 +181,7 @@ def test_the_session_lasts_the_whole_chat(monkeypatch, capsys, with_key):
         "get_balance",
         "get_movements",
         "report_unrecognized_movement",
+        "get_monthly_summary",
     ]
 
 

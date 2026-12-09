@@ -419,7 +419,7 @@ def test_a_ticket_is_confirmed_even_if_the_turn_then_fails(clients, failure):
 
 def test_two_tickets_in_one_turn_give_two_confirmations_in_order(clients, monkeypatch):
     # A tool that opens two tickets, like a later feature could (fraud alert and claim).
-    def run_two_tickets(name, tool_input, session, retriever, db):
+    def run_two_tickets(name, tool_input, session, retriever, db, today):
         open_ticket(session, db, category="reclamo", priority="alta", reason="Primero.")
         open_ticket(session, db, category="reclamo", priority="alta", reason="Segundo.")
         return ToolOutcome(content="{}")

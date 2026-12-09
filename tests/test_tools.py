@@ -24,6 +24,7 @@ from nimbo.tools import (
     ESCALATE_TO_HUMAN,
     ESCALATE_TO_HUMAN_TOOL,
     GET_BALANCE,
+    GET_MONTHLY_SUMMARY,
     GET_MOVEMENTS,
     LIMIT_ERROR,
     MOVEMENT_ERROR,
@@ -77,7 +78,15 @@ def _run(name, tool_input, session, retriever):
 
 # --- (1) The client comes from the session; no tool has a client parameter ---
 
-ALLOWED_PARAMETERS = {"query", "limit", "currency", "reason", "category", "movement_id"}
+ALLOWED_PARAMETERS = {
+    "query",
+    "limit",
+    "currency",
+    "reason",
+    "category",
+    "movement_id",
+    "month",
+}
 CLIENT_LIKE = re.compile(r"client|id|phone|tel|dni|doc|name|nombre|user", re.IGNORECASE)
 # Matches CLIENT_LIKE ("id") but names a movement, searched only among the
 # movements of the session client (see section 8).
@@ -101,6 +110,9 @@ def test_account_tool_parameters_are_exactly_the_expected_ones(clients):
     report = tools[REPORT_UNRECOGNIZED_MOVEMENT]["input_schema"]
     assert set(report["properties"]) == {"movement_id", "reason"}
     assert report["required"] == ["movement_id"]
+    summary = tools[GET_MONTHLY_SUMMARY]["input_schema"]
+    assert set(summary["properties"]) == {"month"}
+    assert summary["required"] == ["month"]
 
 
 @pytest.mark.parametrize(
@@ -126,19 +138,25 @@ def test_without_a_client_no_account_tools_are_offered():
     assert _names(Session()) == [SEARCH_FAQ, ESCALATE_TO_HUMAN]
 
 
-def test_with_a_client_the_five_tools_are_offered(clients):
+def test_with_a_client_the_six_tools_are_offered(clients):
     assert _names(_session(clients, "c-001")) == [
         SEARCH_FAQ,
         ESCALATE_TO_HUMAN,
         GET_BALANCE,
         GET_MOVEMENTS,
         REPORT_UNRECOGNIZED_MOVEMENT,
+        GET_MONTHLY_SUMMARY,
     ]
 
 
 @pytest.mark.parametrize(
     ("name", "tool_input"),
-    [(GET_BALANCE, {}), (GET_MOVEMENTS, {}), (GET_MOVEMENTS, {"limit": 3, "currency": "ARS"})],
+    [
+        (GET_BALANCE, {}),
+        (GET_MOVEMENTS, {}),
+        (GET_MOVEMENTS, {"limit": 3, "currency": "ARS"}),
+        (GET_MONTHLY_SUMMARY, {"month": "2026-11"}),
+    ],
 )
 def test_account_tool_without_a_client_is_an_error_and_does_not_run(retriever, name, tool_input):
     outcome = run_tool(name, tool_input, Session(), retriever, NO_TICKETS_DB)
@@ -169,7 +187,11 @@ def test_account_tools_never_contain_the_dni_nor_the_phone(clients, retriever, c
     assert client is not None
     phone_digits = client.phone.lstrip("+")
 
-    for name, tool_input in [(GET_BALANCE, {}), (GET_MOVEMENTS, {"limit": 20})]:
+    for name, tool_input in [
+        (GET_BALANCE, {}),
+        (GET_MOVEMENTS, {"limit": 20}),
+        (GET_MONTHLY_SUMMARY, {"month": "2026-11"}),
+    ]:
         content = run_tool(name, tool_input, session, retriever, NO_TICKETS_DB).content
         assert client.document not in content
         assert phone_digits not in content

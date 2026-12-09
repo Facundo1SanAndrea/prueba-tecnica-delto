@@ -200,3 +200,21 @@ def test_prompt_has_no_line_continuation_leftovers():
     # The source uses "\" at the end of lines; none may leak into the text.
     assert "\\" not in SYSTEM_PROMPT
     assert "  " not in SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "usá get_monthly_summary y copiá sus cifras",
+        "nunca sumes ni restes movimientos vos",
+        '"Este mes" es actual',
+        '"el mes pasado" es anterior',
+        "Decí siempre de qué mes es el resumen",
+        '"diferencia del mes", nunca "saldo"',
+        "no sumes pesos con dólares ni conviertas monedas",
+        "ofrecé los meses disponibles",
+    ],
+)
+def test_monthly_summary_rules_are_in_the_client_accounts_section(rule):
+    section = SYSTEM_PROMPT.split("Cuentas del cliente")[1].split("Movimientos no reconocidos")[0]
+    assert rule in section

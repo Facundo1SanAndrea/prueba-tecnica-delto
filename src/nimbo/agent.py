@@ -234,7 +234,14 @@ def run_turn(assistant: Assistant, session: Session, masked_text: str) -> str:
         results: list[ToolResultBlockParam] = []
         for call in tool_calls:
             tool_input = call.input if isinstance(call.input, dict) else {}
-            outcome = run_tool(call.name, tool_input, session, assistant.retriever, assistant.db)
+            outcome = run_tool(
+                call.name,
+                tool_input,
+                session,
+                assistant.retriever,
+                assistant.db,
+                today=assistant.today,
+            )
             # For the metrics: the name only if the tool exists (the LLM wrote
             # it), the fixed label and topic, never the input nor the result.
             name = call.name if call.name in TOOL_NAMES else UNKNOWN_TOOL

@@ -8,8 +8,9 @@ Results are JSON with amounts and dates already formatted as text.
 
 import datetime
 import json
+import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,9 +22,11 @@ from nimbo.clients import (
     Account,
     Client,
     Movement,
+    available_months,
     find_movement,
     format_amount,
     get_movements,
+    monthly_summary,
 )
 from nimbo.faq import Retriever
 from nimbo.metrics import (
@@ -51,11 +54,40 @@ GET_BALANCE = "get_balance"
 GET_MOVEMENTS = "get_movements"
 ESCALATE_TO_HUMAN = "escalate_to_human"
 REPORT_UNRECOGNIZED_MOVEMENT = "report_unrecognized_movement"
+GET_MONTHLY_SUMMARY = "get_monthly_summary"
 # Every tool that exists. The metrics keep a tool's name only if it is here:
 # the name in a tool call is text the LLM wrote, and it may invent one.
 TOOL_NAMES = frozenset(
-    {SEARCH_FAQ, GET_BALANCE, GET_MOVEMENTS, ESCALATE_TO_HUMAN, REPORT_UNRECOGNIZED_MOVEMENT}
+    {
+        SEARCH_FAQ,
+        GET_BALANCE,
+        GET_MOVEMENTS,
+        ESCALATE_TO_HUMAN,
+        REPORT_UNRECOGNIZED_MOVEMENT,
+        GET_MONTHLY_SUMMARY,
+    }
 )
+
+# Values of "month" resolved with the system date, so the LLM never does date math.
+CURRENT_MONTH = "actual"
+PREVIOUS_MONTH = "anterior"
+# A fixed table: the names never depend on the locale of the machine.
+MONTH_NAMES = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+# [0-9], not \d: \d also matches digits of other scripts, like "２" or "٣".
+_YEAR_MONTH = re.compile(r"([0-9]{4})-([0-9]{2})")
 
 SEARCH_FAQ_TOOL: ToolParam = {
     "name": SEARCH_FAQ,
@@ -166,6 +198,31 @@ REPORT_UNRECOGNIZED_MOVEMENT_TOOL: ToolParam = {
     },
 }
 
+GET_MONTHLY_SUMMARY_TOOL: ToolParam = {
+    "name": GET_MONTHLY_SUMMARY,
+    "description": (
+        "Devuelve el resumen de un mes de las cuentas del cliente identificado en esta "
+        "conversación, por moneda y ya calculado: ingresos, egresos, diferencia del mes, "
+        "cantidad de movimientos y mayor gasto. También devuelve los meses que tienen "
+        "movimientos. No recibe datos del cliente: siempre consulta al cliente identificado."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "month": {
+                "type": "string",
+                # Only a hint for the model: the value is checked in _parse_month.
+                "pattern": "^(actual|anterior|[0-9]{4}-(0[1-9]|1[0-2]))$",
+                "description": (
+                    f"El mes: '{CURRENT_MONTH}' (este mes), '{PREVIOUS_MONTH}' (el mes "
+                    "pasado) o AAAA-MM, por ejemplo 2026-11."
+                ),
+            },
+        },
+        "required": ["month"],
+    },
+}
+
 NO_FAQ_RESULTS = (
     "No se encontró información en el FAQ para esa búsqueda. Si todavía no lo hiciste, "
     "probá una vez más con otras palabras, las que usaría el banco. Si tampoco hay "
@@ -187,6 +244,14 @@ MOVEMENT_ERROR = (
     "movement_id inválido: no es un movimiento del cliente identificado. Volvé a llamar a "
     "get_movements y usá el id tal como aparece; si el movimiento no está, ofrecé derivarlo "
     "con escalate_to_human como reclamo."
+)
+MONTH_ERROR = (
+    f"month inválido: tiene que ser {CURRENT_MONTH}, {PREVIOUS_MONTH} o un mes AAAA-MM, "
+    "por ejemplo 2026-11."
+)
+NO_SUMMARY_NOTE = (
+    "No hay movimientos en este mes. Decíselo al cliente y, si hay meses disponibles, "
+    "ofrecele alguno."
 )
 UNRECOGNIZED_MOVEMENT_REASON = "El cliente no reconoce este movimiento."
 REPORT_NOTE = (
@@ -224,7 +289,13 @@ def tool_definitions(session: Session) -> list[ToolParam]:
     tools = [SEARCH_FAQ_TOOL, ESCALATE_TO_HUMAN_TOOL]
     if session.client is None:
         return tools
-    return [*tools, GET_BALANCE_TOOL, GET_MOVEMENTS_TOOL, REPORT_UNRECOGNIZED_MOVEMENT_TOOL]
+    return [
+        *tools,
+        GET_BALANCE_TOOL,
+        GET_MOVEMENTS_TOOL,
+        REPORT_UNRECOGNIZED_MOVEMENT_TOOL,
+        GET_MONTHLY_SUMMARY_TOOL,
+    ]
 
 
 def run_tool(
@@ -233,13 +304,15 @@ def run_tool(
     session: Session,
     retriever: Retriever,
     db: sqlite3.Connection,
+    today: Callable[[], datetime.date] = datetime.date.today,
 ) -> ToolOutcome:
     """Run one tool call from the LLM and return its result.
 
     A tool that this session does not offer (or that does not exist) is an
     error and nothing runs: the offer is checked again here instead of
     trusting the LLM to only call what it was given. Inputs the tool does not
-    define (for example a "client_id") are ignored.
+    define (for example a "client_id") are ignored. `today` gives the system
+    date; only get_monthly_summary uses it.
     """
     if name not in {tool["name"] for tool in tool_definitions(session)}:
         return ToolOutcome(UNAVAILABLE_TOOL_ERROR.format(name=name), is_error=True)
@@ -252,6 +325,8 @@ def run_tool(
         return _get_balance(session.client)
     if name == REPORT_UNRECOGNIZED_MOVEMENT:
         return _report_unrecognized(tool_input, session, db)
+    if name == GET_MONTHLY_SUMMARY:
+        return _get_monthly_summary(session.client, tool_input, today())
     return _get_movements(session.client, tool_input)
 
 
@@ -452,6 +527,77 @@ def _parse_limit(value: object) -> int | None:
     if isinstance(value, str) and value.isascii() and value.isdigit():
         return int(value)
     return None
+
+
+def _get_monthly_summary(
+    client: Client, tool_input: Mapping[str, Any], today: datetime.date
+) -> ToolOutcome:
+    parsed = _parse_month(tool_input.get("month"), today)
+    if parsed is None:
+        return ToolOutcome(MONTH_ERROR, is_error=True)
+    year, month = parsed
+    # The sums come from monthly_summary (exact Decimal); here they only become
+    # text, so the LLM never gets a number it could add up.
+    currencies = [
+        {
+            "currency": summary.currency,
+            "income": format_amount(summary.income, summary.currency),
+            "expenses": format_amount(summary.expenses, summary.currency),
+            "net": format_amount(summary.net, summary.currency),
+            "movements": summary.movements,
+            "largest_expense": (
+                None
+                if summary.largest_expense is None
+                else {
+                    "date": format_date(summary.largest_expense.date),
+                    "description": summary.largest_expense.description,
+                    # As a positive number, like the expenses.
+                    "amount": format_amount(-summary.largest_expense.amount, summary.currency),
+                }
+            ),
+        }
+        for summary in monthly_summary(client, year, month)
+    ]
+    data: dict[str, Any] = {
+        "month": _month_json(year, month),
+        "currencies": currencies,
+        "available_months": [_month_json(y, m) for y, m in available_months(client)],
+    }
+    if not currencies:
+        data["note"] = NO_SUMMARY_NOTE
+        return _json(data, label=LABEL_NO_RESULTS)
+    return _json(data)
+
+
+def _parse_month(value: object, today: datetime.date) -> tuple[int, int] | None:
+    """Return the month asked for as (year, month), or None if it is not valid.
+
+    "actual" and "anterior" (in any case) are resolved with today; otherwise
+    the value must be exactly AAAA-MM with ASCII digits and a month from 01 to
+    12. A future or very old month is valid: it just has no movements.
+    """
+    if not isinstance(value, str):
+        return None
+    relative = value.lower()
+    if relative == CURRENT_MONTH:
+        return today.year, today.month
+    if relative == PREVIOUS_MONTH:
+        if today.month == 1:
+            return today.year - 1, 12
+        return today.year, today.month - 1
+    # fullmatch: nothing before or after, not even a trailing newline.
+    match = _YEAR_MONTH.fullmatch(value)
+    if match is None:
+        return None
+    year, month = int(match[1]), int(match[2])
+    if not 1 <= month <= 12:
+        return None
+    return year, month
+
+
+def _month_json(year: int, month: int) -> dict[str, str]:
+    """A month for the LLM: {"code": "2026-11", "name": "noviembre de 2026"}."""
+    return {"code": f"{year:04d}-{month:02d}", "name": f"{MONTH_NAMES[month - 1]} de {year}"}
 
 
 def _account_json(account: Account) -> dict[str, str]:
