@@ -13,7 +13,7 @@ Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una
 5. [ ] Alerta de posible estafa (qué la dispara se decide en su explore)
 6. [ ] Resumen del mes
 
-- **Corte a las 22:00 del 9/12:** lo que no esté cerrado pasa a "con más tiempo" en el README.
+- **Sin corte:** se sacó el corte de las 22:00 del 9/12; se hacen las cinco features y se entrega cuando estén todas terminadas (ver `DECISIONES.md` 1.11).
 - **Pasan a "con más tiempo":** Paso 6 (historial en SQLite) y Paso 8 (Telegram). El historial sigue en memoria.
 - Al final: actualizar el README con lo que haya quedado adentro y hacer el Paso 11.
 
@@ -148,7 +148,7 @@ Las franjas reales se registran en `DECISIONES.md`, sección 5 (Tiempo dedicado)
 - [ ] Tiempo dedicado
 - [ ] Cómo usé la IA
 
-## [ ] Paso 11 · Entrega (~30 min, jueves 10/12 a la mañana)
+## [ ] Paso 11 · Entrega (~30 min, cuando estén terminadas las features del cambio de alcance)
 - [ ] Clonar en una carpeta limpia y seguir el README desde cero
 - [ ] Verificar que no haya secretos en el historial de git
 - [ ] Responder el mail de Delto con el link al repo

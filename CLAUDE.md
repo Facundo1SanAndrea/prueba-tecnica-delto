@@ -11,7 +11,7 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 **Entrega**
 - Repo de GitHub con el código y lo necesario para correrlo.
 - Documento (README) en español con: cómo funciona y por qué, decisiones, alternativas descartadas, supuestos; qué agregaría con más tiempo y qué le falta para un banco real; tiempo dedicado; cómo se usó la IA.
-- Se responde el mail de Delto con el link. **Fecha objetivo: jueves 10/12/2026 a la mañana** (Delto no fijó fecha; el "miércoles 9/12 antes de las 17 h" era propio y se corrió para sumar extras, ver `DECISIONES.md` 1.11).
+- Se responde el mail de Delto con el link. **Fecha: cuando estén terminadas las features del cambio de alcance** (Delto no fijó fecha; el "miércoles 9/12 antes de las 17 h" y después el "jueves 10/12 a la mañana" eran propios y se sacaron para sumar los extras, ver `DECISIONES.md` 1.11).
 - Después hay una charla de 1 hora para recorrer la solución: el usuario tiene que entender y poder defender cada línea.
 
 ## Cómo trabajar (reglas del usuario, MUY importantes)
@@ -41,7 +41,7 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 | 3 | `add-sensitive-data-filter` | `sensitive-data-filter` | 4 | Archivado |
 | 4 | `add-assistant-agent` | `assistant-agent` + `terminal-channel` (historial en memoria) | 5 | Archivado |
 | 5 | `add-conversation-history` | `conversation-history` (reemplaza la lista en memoria por SQLite) | 6 | Pasa a "con más tiempo" (1.11) |
-| 6 | `add-human-escalation` | `human-escalation` (tickets en SQLite) | 7 | Cerrado; falta archivar |
+| 6 | `add-human-escalation` | `human-escalation` (tickets en SQLite) | 7 | Archivado |
 | 7 | `add-telegram-channel` | `telegram-channel` | 8 | Pasa a "con más tiempo" (1.11) |
 
 Después de `add-human-escalation` siguen los extras del cambio de alcance (`DECISIONES.md` 1.11), un change por feature: "no reconozco este movimiento", resumen de la conversación en el ticket, medición de conversaciones, alerta de posible estafa y resumen del mes.
@@ -63,7 +63,7 @@ Después de `add-human-escalation` siguen los extras del cambio de alcance (`DEC
 | Movimientos | Últimos **5** por defecto; el cliente puede pedir más o filtrar por moneda |
 | Contradicción de horarios del 0800 | Decidir y documentar en el README (todavía no se definió cuál) |
 | Tests | **pytest** para la parte sin LLM (datos, retriever, filtro) |
-| Extras opcionales de la consigna | Ampliado el miércoles 9/12, en este orden: derivación con número de gestión, "no reconozco este movimiento", resumen de la conversación para el humano en el ticket, medición de conversaciones, alerta de posible estafa y resumen del mes. Corte a las 22:00 del 9/12: lo que no esté cerrado pasa a "con más tiempo". Tickets y métricas en un SQLite chico (`sqlite3`); historial en SQLite y Telegram pasan a "con más tiempo" (ver `DECISIONES.md` 1.11) |
+| Extras opcionales de la consigna | Ampliado el miércoles 9/12, en este orden: derivación con número de gestión, "no reconozco este movimiento", resumen de la conversación para el humano en el ticket, medición de conversaciones, alerta de posible estafa y resumen del mes. Sin corte: se entrega cuando estén todas. Tickets y métricas en un SQLite chico (`sqlite3`); historial en SQLite y Telegram pasan a "con más tiempo" (ver `DECISIONES.md` 1.11) |
 | Idioma | Código en inglés, README en español |
 | Quién escribe el código | **Claude Code escribe, el usuario revisa todo** y decide el diseño |
 | OpenSpec | Opción A: un change por capacidad, acotado (ver "Uso de OpenSpec") |
@@ -88,4 +88,4 @@ Alternativas descartadas (para el README): todo el FAQ en el system prompt (no e
 - El README cuenta con honestidad cómo se usó la IA: Claude Code escribió el código; el usuario tomó las decisiones de diseño y revisó.
 
 ## Estado actual
-Ver `PLAN.md`. Pasos 0 a 5 y 7 hechos: lo obligatorio de la consigna (FAQ, saldos y movimientos) funciona en la terminal y está probado con la API real, y la derivación a una persona (`add-human-escalation`) está cerrada, falta archivarla. El README tiene un primer borrador que se actualiza al final. Pendiente: archivar `add-human-escalation`; después, los extras del cambio de alcance en orden, con corte a las 22:00 del 9/12 (lo que no esté cerrado pasa a "con más tiempo"); y los pasos 9 a 11 (casos borde, README y entrega el jueves 10/12 a la mañana).
+Ver `PLAN.md`. Pasos 0 a 5 y 7 hechos: lo obligatorio de la consigna (FAQ, saldos y movimientos) funciona en la terminal y está probado con la API real, y la derivación a una persona (`add-human-escalation`) está archivada. El README tiene un primer borrador que se actualiza al final. En curso: `add-unrecognized-movement` ("no reconozco este movimiento"). Después, el resto de los extras del cambio de alcance en orden y los pasos 9 a 11 (casos borde, README y entrega, cuando estén todas las features).
