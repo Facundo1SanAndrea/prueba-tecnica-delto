@@ -26,7 +26,7 @@
 
 ## 5. Orden, varios datos e idempotencia
 
-- [ ] 5.1 Tests con los escenarios del requisito "Orden y varios datos en un mensaje" y de "Resultado del filtro": "mi clave es 1234" da solo `PASSWORD`; "mi clave del token es 482913" da solo `PASSWORD`; "la clave del token 482913" da solo `CODE`; "mi tarjeta es 4111 1111 1111 1111 y el cvv 123" da las dos máscaras y `{CARD, CODE}`; filtrar dos veces da lo mismo que una con un mensaje que tiene tarjeta, código y clave. Verificar con `uv run pytest` y comprobación por mutación (código antes que clave, `found` que se pisa en vez de acumular, máscara con un dígito)
+- [x] 5.1 Tests con los escenarios del requisito "Orden y varios datos en un mensaje" y de "Resultado del filtro": "mi clave es 1234" da solo `PASSWORD`; "mi clave del token es 482913" da solo `PASSWORD`; "la clave del token 482913" da solo `CODE`; "mi tarjeta es 4111 1111 1111 1111 y el cvv 123" da las dos máscaras y `{CARD, CODE}`; filtrar dos veces da lo mismo que una con un mensaje que tiene tarjeta, código y clave. Verificar con `uv run pytest` y comprobación por mutación (código antes que clave, `found` que se pisa en vez de acumular, máscara con un dígito)
 - [ ] 5.2 Revisión del usuario y commit
 
 ## 6. Cierre
