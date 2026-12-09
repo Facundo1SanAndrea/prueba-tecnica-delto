@@ -1,6 +1,7 @@
 """Client data: loads clientes.json into immutable, typed records (read-only)."""
 
 import datetime
+import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -22,6 +23,9 @@ _PHONE_SEPARATORS = str.maketrans("", "", " -()")
 
 DEFAULT_MOVEMENTS_LIMIT = 5
 MAX_MOVEMENTS_LIMIT = 20
+
+MOVEMENT_ID_PREFIX = "mov-"
+MOVEMENT_ID_LENGTH = 6  # hex characters after the prefix
 
 _CENTS = Decimal("0.01")
 # Python formats 1234.5 as "1,234.50"; swapping both separators gives "1.234,50".
@@ -46,6 +50,7 @@ class Movement:
     currency: str
     description: str
     amount: Decimal
+    id: str  # movement_id() of the client and its position in the file
 
 
 @dataclass(frozen=True)
@@ -100,6 +105,28 @@ def get_movements(
     return sorted(movements, key=lambda m: m.date, reverse=True)[:limit]
 
 
+def movement_id(client_id: str, position: int) -> str:
+    """Identifier of a movement: "mov-" and 6 hex characters, e.g. mov-c61357.
+
+    A SHA-256 of the client id and the position of the movement in the file
+    (from 0). The same on every call and every run, different between
+    clients, and it carries no data of the movement. Never hash(): Python
+    salts the hash of a str differently on each run (PYTHONHASHSEED), and the
+    tickets compare identifiers stored by earlier runs.
+    """
+    digest = hashlib.sha256(f"{client_id}:{position}".encode()).hexdigest()
+    return MOVEMENT_ID_PREFIX + digest[:MOVEMENT_ID_LENGTH]
+
+
+def find_movement(client: Client, wanted_id: str) -> Movement | None:
+    """Return the movement of this client with that identifier, or None.
+
+    Only the client's own movements are searched: an identifier of another
+    client, or an invented one, is not found.
+    """
+    return next((m for m in client.movements if m.id == wanted_id), None)
+
+
 def format_amount(amount: Decimal, currency: str) -> str:
     """Format an amount Argentine style: $254.300,50, USD 1.200,00, -$18.500,00.
 
@@ -137,8 +164,9 @@ def _parse_client(raw: dict[str, Any]) -> Client:
                 currency=m["moneda"],
                 description=m["descripcion"],
                 amount=_to_decimal(m["monto"]),
+                id=movement_id(raw["id"], position),
             )
-            for m in raw["movimientos"]
+            for position, m in enumerate(raw["movimientos"])
         ),
     )
 

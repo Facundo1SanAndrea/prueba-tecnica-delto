@@ -8,7 +8,7 @@ context: |
   El client_id sale de la sesión; nunca es parámetro de una tool.
   Claude Code implementa y el usuario revisa cada cambio: las tasks deben ser pasos chicos y revisables.
   Los escenarios WHEN/THEN deben cubrir los casos borde del material cuando apliquen, no solo el caso feliz.
-  Tiempo acotado (entrega el miércoles 9/12): specs concisas, lo simple y defendible.
+  Sin fecha fija: se entrega cuando estén terminadas las features. Specs concisas, lo simple y defendible.
 
 rules:
   proposal:

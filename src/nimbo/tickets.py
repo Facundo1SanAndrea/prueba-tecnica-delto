@@ -18,6 +18,9 @@ CATEGORY_COMPLAINT = "reclamo"
 CATEGORY_NO_INFORMATION = "sin_informacion"
 CATEGORY_PERSON_REQUESTED = "pedido_de_persona"
 ESCALATION_CATEGORIES = (CATEGORY_COMPLAINT, CATEGORY_NO_INFORMATION, CATEGORY_PERSON_REQUESTED)
+# Only report_unrecognized_movement uses it, with high priority: it is left out
+# of ESCALATION_CATEGORIES so escalate_to_human rejects it.
+CATEGORY_UNRECOGNIZED_MOVEMENT = "movimiento_no_reconocido"
 
 PRIORITY_NORMAL = "normal"
 PRIORITY_HIGH = "alta"
@@ -43,8 +46,9 @@ CREATE TABLE IF NOT EXISTS tickets (
     conversation TEXT
 )
 """
-# details (the movement in question) and conversation (the masked chat) are
-# filled by later features; for now they stay NULL.
+# details: a JSON with the data of the movement in question, for an
+# unrecognized movement; NULL otherwise. conversation (the masked chat) is
+# filled by a later feature; for now it stays NULL.
 
 
 def connect(path: Path | str) -> sqlite3.Connection:
@@ -72,12 +76,14 @@ def create_ticket(
     category: str,
     priority: str,
     reason: str,
+    details: str | None = None,
     new_number: Callable[[], str] = new_ticket_number,
 ) -> str:
     """Store a new ticket and return its gestión number.
 
     The caller decides the client (from the session) and the priority; this
-    function never reads them from the LLM. If a number is already taken,
+    function never reads them from the LLM. `details` is stored as given: the
+    caller builds it from the bank's data. If a number is already taken,
     another one is generated, up to MAX_NUMBER_ATTEMPTS times.
     """
     masked_reason = mask_sensitive(reason).text
@@ -88,9 +94,9 @@ def create_ticket(
             with connection:  # commits, or rolls back on error
                 connection.execute(
                     "INSERT INTO tickets"
-                    " (number, created_at, client_id, category, priority, reason)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
-                    (number, created_at, client_id, category, priority, masked_reason),
+                    " (number, created_at, client_id, category, priority, reason, details)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (number, created_at, client_id, category, priority, masked_reason, details),
                 )
         except sqlite3.IntegrityError as error:
             # Only a repeated number is retried; any other constraint is a bug.
@@ -99,3 +105,22 @@ def create_ticket(
             continue
         return number
     raise RuntimeError(f"No unique ticket number after {MAX_NUMBER_ATTEMPTS} attempts")
+
+
+def find_ticket(
+    connection: sqlite3.Connection, *, client_id: str, category: str, movement_id: str
+) -> str | None:
+    """Return the number of this client's ticket for that movement, or None.
+
+    Compares only the movement_id inside `details` (with json_extract), not the
+    whole JSON, so the order of its keys does not matter. It reads the
+    database, so it also finds tickets stored by an earlier run.
+    """
+    row = connection.execute(
+        "SELECT number FROM tickets"
+        " WHERE client_id = ? AND category = ?"
+        " AND json_extract(details, '$.movement_id') = ?"
+        " ORDER BY id LIMIT 1",
+        (client_id, category, movement_id),
+    ).fetchone()
+    return row[0] if row is not None else None

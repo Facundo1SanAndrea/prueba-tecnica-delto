@@ -1,6 +1,7 @@
 """Tests for the tickets table and the gestión numbers."""
 
 import datetime
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -10,10 +11,14 @@ import pytest
 from nimbo.sensitive import PASSWORD_MASK, mask_sensitive
 from nimbo.tickets import (
     CATEGORY_COMPLAINT,
+    CATEGORY_UNRECOGNIZED_MOVEMENT,
+    ESCALATION_CATEGORIES,
     MAX_NUMBER_ATTEMPTS,
+    PRIORITY_HIGH,
     PRIORITY_NORMAL,
     connect,
     create_ticket,
+    find_ticket,
     new_ticket_number,
 )
 
@@ -204,3 +209,139 @@ def test_other_constraint_errors_are_not_retried(db: sqlite3.Connection) -> None
 
     assert calls == 1
     assert _rows(db) == []
+
+
+# --- Unrecognized movements: details and find_ticket ------------------------
+
+
+def _details(movement_id: str) -> str:
+    return json.dumps(
+        {
+            "movement_id": movement_id,
+            "date": "2026-11-25",
+            "description": "Compra en el exterior",
+            "amount": "-35.90",
+            "currency": "USD",
+        },
+        ensure_ascii=False,
+    )
+
+
+def _report(db: sqlite3.Connection, client_id: str, movement_id: str, **overrides: object) -> str:
+    fields = {
+        "client_id": client_id,
+        "category": CATEGORY_UNRECOGNIZED_MOVEMENT,
+        "priority": PRIORITY_HIGH,
+        "reason": "El cliente no reconoce este movimiento.",
+        "details": _details(movement_id),
+    }
+    return create_ticket(db, **(fields | overrides))
+
+
+def test_the_new_category_is_not_an_escalation_category() -> None:
+    # escalate_to_human validates against ESCALATION_CATEGORIES: it must reject it.
+    assert CATEGORY_UNRECOGNIZED_MOVEMENT == "movimiento_no_reconocido"
+    assert CATEGORY_UNRECOGNIZED_MOVEMENT not in ESCALATION_CATEGORIES
+
+
+def test_details_are_stored_as_given(db: sqlite3.Connection) -> None:
+    _report(db, "c-001", "mov-49134d")
+
+    [row] = _rows(db)
+    assert row["details"] == _details("mov-49134d")
+    assert row["category"] == CATEGORY_UNRECOGNIZED_MOVEMENT
+    assert row["priority"] == PRIORITY_HIGH
+    assert row["conversation"] is None
+
+
+def test_find_ticket_finds_the_ticket_of_that_client_and_movement(
+    db: sqlite3.Connection,
+) -> None:
+    number = _report(db, "c-001", "mov-49134d")
+
+    found = find_ticket(
+        db, client_id="c-001", category=CATEGORY_UNRECOGNIZED_MOVEMENT, movement_id="mov-49134d"
+    )
+
+    assert found == number
+
+
+def test_find_ticket_compares_only_the_movement_id_not_the_whole_json(
+    db: sqlite3.Connection,
+) -> None:
+    # Same movement_id, other keys and order: still the same movement.
+    details = json.dumps({"currency": "USD", "movement_id": "mov-49134d"})
+    number = _report(db, "c-001", "mov-49134d", details=details)
+
+    found = find_ticket(
+        db, client_id="c-001", category=CATEGORY_UNRECOGNIZED_MOVEMENT, movement_id="mov-49134d"
+    )
+
+    assert found == number
+
+
+@pytest.mark.parametrize(
+    ("client_id", "category", "movement_id"),
+    [
+        ("c-002", CATEGORY_UNRECOGNIZED_MOVEMENT, "mov-49134d"),  # another client
+        ("c-001", CATEGORY_COMPLAINT, "mov-49134d"),  # another category
+        ("c-001", CATEGORY_UNRECOGNIZED_MOVEMENT, "mov-c61357"),  # another movement
+    ],
+)
+def test_find_ticket_does_not_confuse_another_client_category_or_movement(
+    db: sqlite3.Connection, client_id: str, category: str, movement_id: str
+) -> None:
+    _report(db, "c-001", "mov-49134d")
+
+    assert find_ticket(db, client_id=client_id, category=category, movement_id=movement_id) is None
+
+
+def test_find_ticket_reads_the_movement_id_field_not_any_text_in_the_details(
+    db: sqlite3.Connection,
+) -> None:
+    # The id of another movement written elsewhere in the JSON is not a match:
+    # json_extract reads the field, a text search (LIKE) would find it.
+    details = json.dumps({"movement_id": "mov-c61357", "description": "Reintegro de mov-49134d"})
+    _report(db, "c-001", "mov-c61357", details=details)
+
+    assert (
+        find_ticket(
+            db,
+            client_id="c-001",
+            category=CATEGORY_UNRECOGNIZED_MOVEMENT,
+            movement_id="mov-49134d",
+        )
+        is None
+    )
+
+
+def test_find_ticket_ignores_tickets_without_details(db: sqlite3.Connection) -> None:
+    _create(db, category=CATEGORY_UNRECOGNIZED_MOVEMENT)  # details NULL
+
+    assert (
+        find_ticket(
+            db,
+            client_id="c-001",
+            category=CATEGORY_UNRECOGNIZED_MOVEMENT,
+            movement_id="mov-49134d",
+        )
+        is None
+    )
+
+
+def test_find_ticket_sees_tickets_of_an_earlier_run(tmp_path: Path) -> None:
+    # Another connection to the same file, as after restarting the program.
+    first_run = connect(tmp_path / "tickets.db")
+    number = _report(first_run, "c-001", "mov-49134d")
+    first_run.close()
+
+    second_run = connect(tmp_path / "tickets.db")
+    found = find_ticket(
+        second_run,
+        client_id="c-001",
+        category=CATEGORY_UNRECOGNIZED_MOVEMENT,
+        movement_id="mov-49134d",
+    )
+    second_run.close()
+
+    assert found == number

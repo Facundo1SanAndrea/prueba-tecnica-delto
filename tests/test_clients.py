@@ -1,6 +1,7 @@
 import dataclasses
 import datetime
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -12,9 +13,11 @@ from nimbo.clients import (
     Client,
     Movement,
     find_client_by_phone,
+    find_movement,
     format_amount,
     get_movements,
     load_clients,
+    movement_id,
 )
 from nimbo.config import DATA_DIR_ENV_VAR, PROJECT_ROOT
 
@@ -192,8 +195,9 @@ def _client_with_movements(days: list[int]) -> Client:
             currency="ARS",
             description=f"day {day}",
             amount=Decimal("-100.00"),
+            id=movement_id("t-001", position),
         )
-        for day in days
+        for position, day in enumerate(days)
     )
     return Client(
         id="t-001",
@@ -229,9 +233,9 @@ def test_movements_on_the_same_date_keep_the_file_order() -> None:
     same_day = datetime.date(2026, 11, 5)
     # Descriptions in ascending order on purpose: any tie-break other than the
     # file order (by description, by amount...) would swap these two.
-    first = Movement(same_day, "ARS", "A - first in the file", Decimal("-2.00"))
-    second = Movement(same_day, "ARS", "B - second in the file", Decimal("-1.00"))
-    newest = Movement(datetime.date(2026, 11, 9), "ARS", "newest", Decimal("-3.00"))
+    first = Movement(same_day, "ARS", "A - first in the file", Decimal("-2.00"), "mov-a")
+    second = Movement(same_day, "ARS", "B - second in the file", Decimal("-1.00"), "mov-b")
+    newest = Movement(datetime.date(2026, 11, 9), "ARS", "newest", Decimal("-3.00"), "mov-c")
     client = dataclasses.replace(_client_with_movements([]), movements=(first, second, newest))
 
     assert get_movements(client) == [newest, first, second]
@@ -262,7 +266,13 @@ def test_currency_the_client_does_not_have_gives_an_empty_list(
 
 
 def _movement(day: int, currency: str) -> Movement:
-    return Movement(datetime.date(2026, 11, day), currency, f"{currency} day {day}", Decimal("-1"))
+    return Movement(
+        datetime.date(2026, 11, day),
+        currency,
+        f"{currency} day {day}",
+        Decimal("-1"),
+        f"mov-{currency.lower()}{day}",
+    )
 
 
 def _client_with(*movements: Movement) -> Client:
@@ -301,6 +311,82 @@ def test_accounts_and_movements_never_carry_the_dni(clients: dict[str, Client]) 
     for client in clients.values():
         for item in [*client.accounts, *get_movements(client, limit=20)]:
             assert client.document not in repr(item)
+
+
+# --- Movement identifiers ---
+
+MOVEMENT_ID_SHAPE = re.compile(r"mov-[0-9a-f]{6}")
+
+
+def test_movement_id_is_a_fixed_sha256_value() -> None:
+    # Pinned values: hashlib gives the same on every run. Python's hash() of a
+    # str changes between runs (PYTHONHASHSEED), and the tickets compare
+    # identifiers stored by earlier runs (add-unrecognized-movement).
+    assert movement_id("c-001", 0) == "mov-c61357"
+    assert movement_id("c-002", 0) == "mov-d86a3e"
+
+
+def test_loaded_movements_get_the_id_of_their_client_and_position(
+    clients: dict[str, Client],
+) -> None:
+    lucia = clients["c-001"]
+
+    # The first movement in the file: Supermercado La Esquina.
+    assert lucia.movements[0].description == "Supermercado La Esquina"
+    assert lucia.movements[0].id == "mov-c61357"
+    assert [m.id for m in lucia.movements] == [movement_id("c-001", i) for i in range(3)]
+
+
+def test_movement_ids_have_the_expected_shape_and_never_repeat(
+    clients: dict[str, Client],
+) -> None:
+    ids = [m.id for client in clients.values() for m in client.movements]
+
+    assert len(ids) == 5
+    assert all(MOVEMENT_ID_SHAPE.fullmatch(i) for i in ids)
+    assert len(set(ids)) == len(ids)  # also between clients
+
+
+def test_the_same_position_gives_different_ids_for_different_clients() -> None:
+    assert movement_id("c-001", 0) != movement_id("c-002", 0)
+    assert movement_id("c-001", 0) != movement_id("c-001", 1)
+
+
+def test_movement_id_does_not_depend_on_filter_or_limit(clients: dict[str, Client]) -> None:
+    lucia = clients["c-001"]
+    by_description = {m.description: m.id for m in get_movements(lucia)}
+
+    [usd] = get_movements(lucia, currency="USD")
+    [newest] = get_movements(lucia, limit=1)
+    assert usd.id == by_description["Compra en el exterior"]
+    assert newest.id == by_description["Supermercado La Esquina"]
+
+
+def test_find_movement_finds_a_movement_of_the_client(clients: dict[str, Client]) -> None:
+    lucia = clients["c-001"]
+
+    found = find_movement(lucia, "mov-c61357")
+
+    assert found is lucia.movements[0]
+
+
+@pytest.mark.parametrize("wanted", ["mov-000000", "", "MOV-C61357", "mov-c61357 "])
+def test_find_movement_returns_none_for_an_unknown_id(
+    clients: dict[str, Client], wanted: str
+) -> None:
+    assert find_movement(clients["c-001"], wanted) is None
+
+
+def test_find_movement_never_finds_a_movement_of_another_client(
+    clients: dict[str, Client],
+) -> None:
+    lucia, martin = clients["c-001"], clients["c-002"]
+
+    for movement in martin.movements:
+        assert find_movement(lucia, movement.id) is None
+        assert find_movement(martin, movement.id) is movement
+    # Ana Paz has no movements: nothing is found, not even Lucía's.
+    assert find_movement(clients["c-003"], "mov-c61357") is None
 
 
 # --- Amount formatting ---
