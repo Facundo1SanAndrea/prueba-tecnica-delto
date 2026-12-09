@@ -12,6 +12,7 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
+from nimbo.metrics import SCHEMA as METRICS_SCHEMA
 from nimbo.sensitive import mask_sensitive
 
 CATEGORY_COMPLAINT = "reclamo"
@@ -58,9 +59,14 @@ def _masked(text: str | None) -> str | None:
 
 
 def connect(path: Path | str) -> sqlite3.Connection:
-    """Open the tickets database, creating the file and the table if needed."""
+    """Open the database, creating the file and the tables if needed.
+
+    The metrics tables too: every connection, also the in-memory one of the
+    tests, has them, so a missing table never goes unnoticed.
+    """
     connection = sqlite3.connect(path)
     connection.execute(SCHEMA)
+    connection.executescript(METRICS_SCHEMA)
     connection.commit()
     return connection
 

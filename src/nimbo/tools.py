@@ -26,6 +26,15 @@ from nimbo.clients import (
     get_movements,
 )
 from nimbo.faq import Retriever
+from nimbo.metrics import (
+    EVENT_FAQ_SECTION,
+    EVENT_TICKET_CATEGORY,
+    LABEL_ERROR,
+    LABEL_EXISTING_TICKET,
+    LABEL_NEW_TICKET,
+    LABEL_NO_RESULTS,
+    LABEL_OK,
+)
 from nimbo.session import Session, conversation_text
 from nimbo.tickets import (
     CATEGORY_UNRECOGNIZED_MOVEMENT,
@@ -180,14 +189,29 @@ REPORT_NOTE = (
     "este movimiento."
 )
 UNAVAILABLE_TOOL_ERROR = "La herramienta {name} no está disponible en esta conversación."
+# For the metrics: a report is always about this category.
+REPORT_TOPIC = (EVENT_TICKET_CATEGORY, CATEGORY_UNRECOGNIZED_MOVEMENT)
 
 
 @dataclass(frozen=True)
 class ToolOutcome:
-    """What goes back to the LLM as the tool_result: its text and whether it is an error."""
+    """What goes back to the LLM as the tool_result: its text and whether it is an error.
+
+    `label` and `topic` are for the metrics, never shown to the LLM: fixed
+    values set by each tool, never text from the input. Without a label, the
+    metrics see LABEL_ERROR for an error and LABEL_OK otherwise.
+    """
 
     content: str
     is_error: bool = False
+    label: str | None = None
+    topic: tuple[str, str] | None = None
+
+    @property
+    def metric_label(self) -> str:
+        if self.label is not None:
+            return self.label
+        return LABEL_ERROR if self.is_error else LABEL_OK
 
 
 def tool_definitions(session: Session) -> list[ToolParam]:
@@ -268,15 +292,20 @@ def _search_faq(tool_input: Mapping[str, Any], retriever: Retriever) -> ToolOutc
         return ToolOutcome(QUERY_ERROR, is_error=True)
     sections = retriever.search(query)
     if not sections:
-        return ToolOutcome(NO_FAQ_RESULTS)
+        return ToolOutcome(NO_FAQ_RESULTS, label=LABEL_NO_RESULTS)
     # The score is for tests and debugging; the LLM gets only what it can use.
+    # The metrics keep only the best section's file and title (the bank's text),
+    # never the query, which the LLM wrote from the client's message.
+    best = sections[0]
     return _json(
         {
             "sections": [
                 {"source": section.source, "title": section.title, "text": section.text}
                 for section in sections
             ]
-        }
+        },
+        label=LABEL_OK,
+        topic=(EVENT_FAQ_SECTION, f"{best.source} > {best.title}"),
     )
 
 
@@ -300,13 +329,20 @@ def _escalate(
             conversation_text(session.history, session.current_message),
         )
         return _json(
-            {"ticket_number": session.ticket_number, "already_created": True, "reason_added": True}
+            {"ticket_number": session.ticket_number, "already_created": True, "reason_added": True},
+            label=LABEL_EXISTING_TICKET,
+            topic=(EVENT_TICKET_CATEGORY, category),
         )
     # The priority is fixed here; a "priority" (or "client_id") in the input is ignored.
     session.ticket_number = open_ticket(
         session, db, category=category, priority=PRIORITY_NORMAL, reason=reason.strip()
     )
-    return _json({"ticket_number": session.ticket_number, "already_created": False})
+    # The category is safe to keep: it was checked against ESCALATION_CATEGORIES.
+    return _json(
+        {"ticket_number": session.ticket_number, "already_created": False},
+        label=LABEL_NEW_TICKET,
+        topic=(EVENT_TICKET_CATEGORY, category),
+    )
 
 
 def _report_unrecognized(
@@ -335,7 +371,9 @@ def _report_unrecognized(
                 "already_created": True,
                 "movement": shown,
                 "note": REPORT_NOTE,
-            }
+            },
+            label=LABEL_EXISTING_TICKET,
+            topic=REPORT_TOPIC,
         )
 
     reason = tool_input.get("reason")
@@ -352,7 +390,9 @@ def _report_unrecognized(
         details=_movement_details(movement),
     )
     return _json(
-        {"ticket_number": number, "already_created": False, "movement": shown, "note": REPORT_NOTE}
+        {"ticket_number": number, "already_created": False, "movement": shown, "note": REPORT_NOTE},
+        label=LABEL_NEW_TICKET,
+        topic=REPORT_TOPIC,
     )
 
 
@@ -426,6 +466,8 @@ def _movement_json(movement: Movement) -> dict[str, str]:
     }
 
 
-def _json(data: dict[str, Any]) -> ToolOutcome:
+def _json(
+    data: dict[str, Any], *, label: str = LABEL_OK, topic: tuple[str, str] | None = None
+) -> ToolOutcome:
     # ensure_ascii=False keeps accents readable: "Débito", not "Débito".
-    return ToolOutcome(json.dumps(data, ensure_ascii=False))
+    return ToolOutcome(json.dumps(data, ensure_ascii=False), label=label, topic=topic)
