@@ -1,0 +1,81 @@
+"""Conversation session and the commands that change it: /login and /logout.
+
+Commands are handled here, before the sensitive data filter and the LLM, so the
+phone of a /login never reaches either of them. Every reply is fixed text.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from anthropic.types import MessageParam
+
+from nimbo.clients import Client, find_client_by_phone
+
+LOGIN_COMMAND = "/login"
+LOGOUT_COMMAND = "/logout"
+
+LOGIN_OK = "Listo, {name}. Ya podés consultar tus saldos y movimientos."
+# Same text for an unknown phone, a phone without "+" and a /login without a
+# phone: it never repeats what was typed nor hints at a valid phone.
+LOGIN_NOT_FOUND = (
+    'No encontré un cliente con ese teléfono. Escribilo con el código de país y el "+", '
+    "por ejemplo: /login +54911…"
+)
+LOGOUT_OK = "Cerraste la sesión. Para volver a consultar tus cuentas, usá /login."
+LOGOUT_NO_SESSION = "No hay ninguna sesión abierta."
+UNKNOWN_COMMAND = (
+    "No conozco ese comando. Los comandos válidos son /login +54911… "
+    "(para identificarte con tu teléfono) y /logout (para cerrar la sesión)."
+)
+
+
+@dataclass
+class Session:
+    """State of one conversation: who is identified and what was said.
+
+    Mutable on purpose: it changes with every command and every turn.
+    """
+
+    client: Client | None = None
+    history: list[MessageParam] = field(default_factory=list)
+
+
+def handle_command(session: Session, text: str, clients: Iterable[Client]) -> str | None:
+    """Handle a command and return its fixed reply, or None if the text is not a command.
+
+    A command is any text that starts with "/" (leading spaces ignored),
+    compared without case. Anything starting with "/" that is not /login or
+    /logout gets the list of valid commands, so it never reaches the LLM.
+    """
+    parts = text.strip().split(maxsplit=1)
+    if not parts or not parts[0].startswith("/"):
+        return None
+
+    command = parts[0].lower()
+    # maxsplit=1 keeps the phone whole: "+54 9 11 5555-0001" is one argument.
+    argument = parts[1] if len(parts) > 1 else ""
+    if command == LOGIN_COMMAND:
+        return _login(session, argument, clients)
+    if command == LOGOUT_COMMAND:
+        return _logout(session)
+    return UNKNOWN_COMMAND
+
+
+def _login(session: Session, phone: str, clients: Iterable[Client]) -> str:
+    """Identify the client by phone. A failed login leaves the session as it was."""
+    client = find_client_by_phone(clients, phone)
+    if client is None:
+        return LOGIN_NOT_FOUND
+    # A new login always starts a new conversation, also when switching
+    # clients: one client's data must never stay in another one's context.
+    session.client = client
+    session.history.clear()
+    return LOGIN_OK.format(name=client.name)
+
+
+def _logout(session: Session) -> str:
+    """Close the session and empty the history, with or without a client."""
+    had_client = session.client is not None
+    session.client = None
+    session.history.clear()
+    return LOGOUT_OK if had_client else LOGOUT_NO_SESSION

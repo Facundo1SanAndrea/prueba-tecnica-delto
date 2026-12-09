@@ -4,12 +4,12 @@
 
 - [x] 1.1 Agregar el SDK con `uv add anthropic` (actualiza `pyproject.toml` y `uv.lock`); verificar con `uv run python -c "import anthropic; print(anthropic.__version__)"` y con `uv run pytest` en verde (nada de lo existente se rompe)
 - [x] 1.2 Con un script en el scratchpad, sin llamar a la API, confirmar en la versión instalada: que `client.messages.create` acepta `output_config` (si no, anotar que va por `extra_body`) y que se pueden construir `anthropic.types.Message` con `TextBlock`, `ToolUseBlock` y `ThinkingBlock` (lo necesita el falso del grupo 4). Anotar el resultado en `design.md`, decisiones 5 y 13, si cambia algo
-- [ ] 1.3 Revisión del usuario y commit
+- [x] 1.3 Revisión del usuario y commit
 
 ## 2. Sesión y comandos
 
-- [ ] 2.1 En `src/nimbo/session.py`: `Session` (cliente o `None`, historial vacío), los textos fijos de la decisión 8 y `handle_command(session, text, clients) -> str | None` con `/login` (cliente encontrado: lo fija y vacía el historial; no encontrado o sin teléfono: mensaje de formato, sesión igual), `/logout` (con y sin sesión) y comando desconocido; comandos sin distinguir mayúsculas; un texto que no empieza con `/` devuelve `None`. Verificar con `uv run ruff check .`
-- [ ] 2.2 Tests en `tests/test_session.py` con los escenarios de "Identificación con /login", "Login con un teléfono no válido", "Cierre de sesión con /logout" y "Comando desconocido": login correcto, con separadores, en mayúsculas, cambio de cliente que vacía el historial, inexistente, sin "+" y sin teléfono (mismo mensaje, sesión igual y ningún teléfono de `clientes.json` en el texto), logout con y sin sesión, `/ayuda`, y "¿cuál es mi saldo?" da `None`. Verificar con `uv run pytest` y comprobación por mutación (login que no vacía el historial, logout que no vacía el historial, comandos sensibles a mayúsculas, mensaje de no encontrado que incluye el teléfono escrito), borrando `__pycache__` antes de cada corrida
+- [x] 2.1 En `src/nimbo/session.py`: `Session` (cliente o `None`, historial vacío), los textos fijos de la decisión 8 y `handle_command(session, text, clients) -> str | None` con `/login` (cliente encontrado: lo fija y vacía el historial; no encontrado o sin teléfono: mensaje de formato, sesión igual), `/logout` (con y sin sesión) y comando desconocido; comandos sin distinguir mayúsculas; un texto que no empieza con `/` devuelve `None`. Verificar con `uv run ruff check .`
+- [x] 2.2 Tests en `tests/test_session.py` con los escenarios de "Identificación con /login", "Login con un teléfono no válido", "Cierre de sesión con /logout" y "Comando desconocido": login correcto, con separadores, en mayúsculas, cambio de cliente que vacía el historial, inexistente, sin "+" y sin teléfono (mismo mensaje, sesión igual y ningún teléfono de `clientes.json` en el texto), logout con y sin sesión, `/ayuda`, y "¿cuál es mi saldo?" da `None`. Verificar con `uv run pytest` y comprobación por mutación (login que no vacía el historial, logout que no vacía el historial, comandos sensibles a mayúsculas, mensaje de no encontrado que incluye el teléfono escrito), borrando `__pycache__` antes de cada corrida
 - [ ] 2.3 Revisión del usuario y commit
 
 ## 3. Tools
@@ -56,7 +56,7 @@
 ## 8. Cierre
 
 - [ ] 8.1 Correr `uv run ruff format --check .`, `uv run ruff check .`, `uv run pytest` y `openspec validate add-assistant-agent --strict` en verde
-- [ ] 8.2 Actualizar `PLAN.md` (Paso 5) y `DECISIONES.md` (solo agregando) con las decisiones de implementación y los resultados de las pruebas manuales; verificar que coincidan con `design.md`
+- [ ] 8.2 Actualizar `PLAN.md` (Paso 5) y `DECISIONES.md` (solo agregando) con las decisiones de implementación y los resultados de las pruebas manuales; verificar que coincidan con `design.md`. Incluir: en la 1.25, las 4 decisiones del diseño aprobadas en la revisión de la propuesta (comando desconocido con mensaje fijo que lista los comandos válidos, `Assistant` como dataclass de dependencias, log sin `str(exc)`, tools sin `strict: true`); en la 1.17, el arreglo de OneDrive como mitigación probada: si `uv add` falla con "Acceso denegado" sobre `.venv`, correr `uv add <paquete> --no-sync` (escribe `pyproject.toml` y `uv.lock`) y después `uv sync` (instala)
 
 ## Workflow follow-up
 
