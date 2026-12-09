@@ -50,7 +50,7 @@ Dos tickets MUST NOT tener el mismo número. Si el número generado ya existe, e
 - **THEN** el ticket nuevo se guarda con el siguiente número generado
 
 ### Requirement: Datos del ticket
-El ticket SHALL guardar la fecha y hora, el cliente de la sesión (o ninguno), la categoría, la prioridad y el motivo pasado por el filtro de datos sensibles. La prioridad de `escalate_to_human` SHALL ser `normal`, fijada por el sistema. El ticket MUST NOT guardar el DNI, el teléfono ni el nombre del cliente. El detalle y la conversación quedan vacíos.
+El ticket SHALL guardar la fecha y hora, el cliente de la sesión (o ninguno), la categoría, la prioridad, el motivo pasado por el filtro de datos sensibles y la transcripción de la conversación (ver `ticket-conversation`). La prioridad de `escalate_to_human` SHALL ser `normal`, fijada por el sistema. El ticket MUST NOT guardar el DNI, el teléfono ni el nombre del cliente. En una derivación, el detalle queda vacío.
 
 #### Scenario: Motivo con un dato sensible
 - **WHEN** el LLM llama a `escalate_to_human` con un motivo que contiene "mi clave es Nimbo2024"
@@ -61,8 +61,8 @@ El ticket SHALL guardar la fecha y hora, el cliente de la sesión (o ninguno), l
 - **THEN** el ticket queda con prioridad `normal`
 
 #### Scenario: Sin datos personales
-- **WHEN** Lucía está identificada y se guarda un ticket
-- **THEN** el ticket no contiene su DNI, su teléfono ni su nombre, y el detalle y la conversación quedan vacíos
+- **WHEN** Lucía está identificada y se guarda un ticket de derivación
+- **THEN** el sistema no guarda su DNI, su teléfono ni su nombre (el `/login` con el teléfono es un comando y no entra a la transcripción), y el detalle queda vacío
 
 ### Requirement: Validación de la derivación
 Si la categoría no es una de las válidas o el motivo no es un texto con contenido, el sistema SHALL responder a la llamada con un error y MUST NOT guardar un ticket.
