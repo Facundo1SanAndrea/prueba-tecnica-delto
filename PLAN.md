@@ -36,18 +36,18 @@ Decidida en el Paso 1: proyecto `uv init --package`, Python 3.13 fijado en `.pyt
 ```
 prueba-tecnica-delto/
   src/nimbo/
+    config.py            configuración desde variables de entorno y .env (datos, base, API key)
     clients.py           datos de clientes, saldos, movimientos, formato de montos
     faq.py               interfaz Retriever + implementación por palabras clave (separadas)
-    sensitive_filter.py  detección y enmascarado de datos sensibles
-    agent.py             loop de tool calling
+    sensitive.py         detección y enmascarado de datos sensibles
+    session.py           sesión de la conversación y comandos /login y /logout
+    prompt.py            system prompt
     tools.py             definición y ejecución de las tools
-    prompts.py           system prompt
-    history.py           historial en SQLite
-    escalation.py        derivación simulada
+    tickets.py           tickets de derivación en SQLite y número de gestión
+    agent.py             loop de tool calling y handle_message
     channels/
       terminal.py
-      telegram.py
-  tests/
+  tests/                 un test_<módulo>.py por módulo, más fakes.py (dobles de prueba)
   data/                  ruta configurable por variable de entorno (por defecto data/)
     clientes.json
     faq/

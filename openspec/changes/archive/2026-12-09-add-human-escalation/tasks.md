@@ -23,7 +23,7 @@
   - Ajustes: en la descripción de `escalate_to_human`, llamarla enseguida ante un reclamo o un pedido de persona sin pedir más datos, y el ticket asociado automáticamente al cliente identificado, sin pedir `/login` (decisión 4); en la sección Derivación del prompt, no prometer contacto ni plazos (decisión 7). Tests de dato fijo; `uv run pytest` en verde.
   - Tercera tanda (9/12, API real): el préstamo deriva sin prometer contacto; el reclamo de Martín deriva en el mismo turno, sin pedir datos ni `/login`. `nimbo.db`: `NIM-H8M5S6` (sin cliente, `sin_informacion`) y `NIM-F2F2J4` (`c-002`, `reclamo`), prioridad `normal`, motivos sin datos sensibles. Observación documentada y no arreglada: en el préstamo mencionó el horario de sucursales (10 a 15 h, que sí está en `atencion.md`) y en el turno siguiente se "corrigió" diciendo que no salía de la información del banco (costo del historial D2, ver `DECISIONES.md` 1.25 y sección 6).
 - [x] 3.3 Cierre: `uv run ruff format --check .`, `uv run ruff check .`, `uv run pytest` sin credenciales y `openspec validate add-human-escalation --strict` en verde; `DECISIONES.md` (solo agregando: decisiones del explore, límites del cliente no identificado y del DNI en el motivo, pendiente (g) resuelto); `PLAN.md` (feature 1 del cambio de alcance y Paso 7); `CLAUDE.md` (tabla de changes y estado actual)
-- [ ] 3.4 Revisión del usuario y commit
+- [x] 3.4 Revisión del usuario y commit
 
 ## Workflow follow-up
 

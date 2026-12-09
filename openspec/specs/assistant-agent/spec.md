@@ -86,15 +86,15 @@ El sistema SHALL mostrar, por cada tipo de dato sensible que el filtro encontró
 - **THEN** el sistema muestra la advertencia de clave y después el mensaje fijo de error
 
 ### Requirement: Tools disponibles según la sesión
-El sistema SHALL ofrecer al LLM solo `search_faq` cuando no hay un cliente identificado, y `search_faq`, `get_balance` y `get_movements` cuando lo hay. Si el LLM pide una tool que no se le ofreció o que no existe, el sistema responde a esa llamada con un error y no la ejecuta.
+El sistema SHALL ofrecer al LLM solo `search_faq` y `escalate_to_human` cuando no hay un cliente identificado, y además `get_balance` y `get_movements` cuando lo hay. Si el LLM pide una tool que no se le ofreció o que no existe, el sistema responde a esa llamada con un error y no la ejecuta.
 
 #### Scenario: Sin cliente identificado
 - **WHEN** nadie está identificado y el cliente pregunta su saldo
-- **THEN** el pedido al LLM ofrece solo `search_faq`
+- **THEN** el pedido al LLM ofrece solo `search_faq` y `escalate_to_human`
 
 #### Scenario: Con cliente identificado
 - **WHEN** Lucía está identificada y escribe un mensaje
-- **THEN** el pedido al LLM ofrece `search_faq`, `get_balance` y `get_movements`
+- **THEN** el pedido al LLM ofrece `search_faq`, `escalate_to_human`, `get_balance` y `get_movements`
 
 #### Scenario: Tool no ofrecida
 - **WHEN** nadie está identificado y el LLM igual pide `get_balance`
@@ -109,7 +109,7 @@ Las tools de cuentas SHALL usar siempre el cliente identificado en la sesión. N
 
 #### Scenario: Esquema de las tools
 - **WHEN** se arman las definiciones de las tools
-- **THEN** ninguna tiene un parámetro de cliente: `get_balance` no tiene parámetros y `get_movements` solo tiene `limit` y `currency`
+- **THEN** ninguna tiene un parámetro de cliente: `get_balance` no tiene parámetros, `get_movements` solo tiene `limit` y `currency`, y `escalate_to_human` solo tiene `reason` y `category`
 
 ### Requirement: Saldos
 `get_balance` SHALL devolver un JSON con las cuentas del cliente de la sesión: tipo legible, moneda y saldo formateado como en `client-accounts`. MUST NOT incluir el DNI, el teléfono ni números sin formatear.
@@ -157,7 +157,7 @@ Las tools de cuentas SHALL usar siempre el cliente identificado en la sesión. N
 - **THEN** el resultado es un error con el rango válido
 
 ### Requirement: Búsqueda en el FAQ
-`search_faq` SHALL devolver un JSON con las secciones que encuentra el buscador del FAQ (fuente, título y texto, sin el puntaje). Sin resultados, SHALL devolver un mensaje fijo que le indica al LLM reintentar una vez con otras palabras y, si sigue sin haber, decir que no tiene esa información y ofrecer el contacto del banco.
+`search_faq` SHALL devolver un JSON con las secciones que encuentra el buscador del FAQ (fuente, título y texto, sin el puntaje). Sin resultados, SHALL devolver un mensaje fijo que le indica al LLM reintentar una vez con otras palabras y, si sigue sin haber, decir que no tiene esa información y ofrecer derivar la consulta a una persona del equipo de atención o llamar al 0800-555-6462.
 
 #### Scenario: Con resultados
 - **WHEN** el LLM llama a `search_faq` con "robo de tarjeta"
@@ -165,7 +165,7 @@ Las tools de cuentas SHALL usar siempre el cliente identificado en la sesión. N
 
 #### Scenario: Sin resultados
 - **WHEN** el LLM llama a `search_faq` con una búsqueda que no coincide con ninguna sección
-- **THEN** el resultado es el mensaje fijo de "sin resultados"
+- **THEN** el resultado es el mensaje fijo de "sin resultados", que ofrece la derivación y el 0800-555-6462
 
 ### Requirement: Límite de rondas de tool calling
 El sistema SHALL permitir como máximo 5 rondas de llamadas a tools por mensaje del cliente. Si el LLM pide una sexta, el sistema corta el loop y responde el mensaje fijo de error.
