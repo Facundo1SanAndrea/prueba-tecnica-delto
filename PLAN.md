@@ -85,11 +85,13 @@ Estilo: Python moderno e idiomático, con type hints y funciones simples antes q
 - ✅ Decidido: secciones por título con el padre, normalización en código, términos distintos con título ×2, top 3 con umbral > 0 (ver `DECISIONES.md` 1.21 y 1.22)
 - Implementado con el change `add-faq-search` (grupos 1 a 5, un commit por grupo): `src/nimbo/faq.py`, `tests/test_faq.py`, `tests/test_retriever_contract.py` y `tests/fakes.py`; 161 tests en verde y 2 `xfail` estrictos (CVV y "pido un préstamo"), cada regla verificada con comprobación por mutación
 
-## [ ] Paso 4 · Filtro de datos sensibles (~30 min)
-- [ ] Regex que detecta y enmascara tarjetas y códigos antes del LLM
-- [ ] Advertencia al cliente
-- [ ] Tests con positivos y falsos positivos (DNI, montos)
+## [x] Paso 4 · Filtro de datos sensibles (~30 min)
+- [x] Regex que detecta y enmascara tarjetas, códigos y claves antes del LLM
+- [ ] Advertencia al cliente → **pasa al Paso 5**: el filtro devuelve los tipos encontrados (`found`) y el texto de la advertencia lo arma el agente o el canal
+- [x] Tests con positivos y falsos positivos (DNI, montos)
 - ❓ Qué patrones detectar y qué tan agresivo es el filtro
+- ✅ Decidido: tarjeta con Luhn, bordes y regla del "+"; clave con conector; códigos con palabra de contexto y ventana de 5 palabras; orden tarjeta, clave, código; enmascarar de más antes que dejar pasar un dato (ver `DECISIONES.md` 1.23 y 1.24)
+- Implementado con el change `add-sensitive-data-filter` (grupos 1 a 5, un commit por grupo): `src/nimbo/sensitive.py` y `tests/test_sensitive.py`, 182 tests del filtro (343 en total, más 2 `xfail` estrictos del FAQ), cada regla verificada con comprobación por mutación
 
 ## [ ] Paso 5 · Núcleo del agente + canal terminal (~2 h) ⭐
 - [ ] **Antes de arrancar:** sacar la API key de Anthropic y cargarla en `.env`
@@ -99,6 +101,7 @@ Estilo: Python moderno e idiomático, con type hints y funciones simples antes q
 - [ ] `client_id` tomado de la sesión, nunca elegido por el LLM
 - [ ] Las tools nunca serializan el `Client` entero (tiene el DNI): arman las respuestas desde `Account` y `Movement`. **Agregarlo como escenario en la spec de `add-assistant-agent` al proponerlo.**
 - [ ] Loop de chat en terminal con `/login +54911…` (historial en memoria por ahora)
+- [ ] Advertencia al cliente según `found` del filtro de datos sensibles (viene del Paso 4); `/login` se procesa antes del filtro y al historial va solo el texto enmascarado
 - ❓ Tono, qué hacer ante temas fuera del alcance, resolución de la contradicción de horarios
 - **Hito:** funciona de punta a punta
 

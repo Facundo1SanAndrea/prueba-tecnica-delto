@@ -177,6 +177,14 @@ El sistema SHALL aplicar las reglas en este orden: tarjeta, clave, código. Un m
 - **WHEN** el cliente escribe "la clave del token 482913"
 - **THEN** queda "la clave del token [CÓDIGO OCULTO]" y el único tipo informado es código
 
+#### Scenario: Tarjeta después de un conector de clave
+- **WHEN** el cliente escribe "mi clave es 4111 1111 1111 1111"
+- **THEN** queda "mi clave es [TARJETA OCULTA]" y el único tipo informado es tarjeta (si la regla de clave fuera antes, tomaría solo "4111" y quedarían dígitos de la tarjeta a la vista)
+
+#### Scenario: Tarjeta dentro de la ventana de un código
+- **WHEN** el cliente escribe "el sms decía que mi tarjeta 4111 1111 1111 1111 está bloqueada"
+- **THEN** queda "el sms decía que mi tarjeta [TARJETA OCULTA] está bloqueada" y el único tipo informado es tarjeta (si la regla de código fuera antes, enmascararía "4111" y dejaría 12 dígitos a la vista)
+
 #### Scenario: Dos datos en el mismo mensaje
 - **WHEN** el cliente escribe "mi tarjeta es 4111 1111 1111 1111 y el cvv 123"
 - **THEN** queda "mi tarjeta es [TARJETA OCULTA] y el cvv [CÓDIGO OCULTO]" y se informan los tipos tarjeta y código

@@ -27,12 +27,12 @@
 ## 5. Orden, varios datos e idempotencia
 
 - [x] 5.1 Tests con los escenarios del requisito "Orden y varios datos en un mensaje" y de "Resultado del filtro": "mi clave es 1234" da solo `PASSWORD`; "mi clave del token es 482913" da solo `PASSWORD`; "la clave del token 482913" da solo `CODE`; "mi tarjeta es 4111 1111 1111 1111 y el cvv 123" da las dos máscaras y `{CARD, CODE}`; filtrar dos veces da lo mismo que una con un mensaje que tiene tarjeta, código y clave. Verificar con `uv run pytest` y comprobación por mutación (código antes que clave, `found` que se pisa en vez de acumular, máscara con un dígito)
-- [ ] 5.2 Revisión del usuario y commit
+- [x] 5.2 Revisión del usuario y commit
 
 ## 6. Cierre
 
-- [ ] 6.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
-- [ ] 6.2 Actualizar `PLAN.md` (Paso 4) y `DECISIONES.md` (solo agregando) con las decisiones de implementación de este change; verificar que coincidan con `design.md`. Incluir el hallazgo del grupo 2: `re.sub` no evalúa todas las ventanas de 13 a 19 dígitos de un número largo, sino que toma la más larga, y si Luhn falla sigue después de ella; sin bordes, solo se evalúan los primeros 19 y los últimos 19 dígitos. El CBU de la spec no detectaba la falta de bordes y hizo falta uno armado (`2850590940090418137000`) cuyos primeros y últimos 19 pasan Luhn
+- [x] 6.1 Correr `uv run ruff format --check .`, `uv run ruff check .` y `uv run pytest` en verde
+- [x] 6.2 Actualizar `PLAN.md` (Paso 4) y `DECISIONES.md` (solo agregando) con las decisiones de implementación de este change; verificar que coincidan con `design.md`. Incluir el hallazgo del grupo 2: `re.sub` no evalúa todas las ventanas de 13 a 19 dígitos de un número largo, sino que toma la más larga, y si Luhn falla sigue después de ella; sin bordes, solo se evalúan los primeros 19 y los últimos 19 dígitos. El CBU de la spec no detectaba la falta de bordes y hizo falta uno armado (`2850590940090418137000`) cuyos primeros y últimos 19 pasan Luhn
 
 ## Workflow follow-up
 

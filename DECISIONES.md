@@ -3,7 +3,7 @@
 > Documento vivo. Cada decisión lleva: qué se eligió, por qué, qué alternativas se evaluaron. Al final se convierte en la sección "cómo funciona y por qué" del README.
 > Los "por qué" resumen las razones discutidas al evaluar las opciones. **Revisalos y ajustalos con tus palabras**: en la charla tenés que poder defenderlos como propios.
 
-Última actualización: martes 8/12/2026, ~19:30
+Última actualización: martes 8/12/2026, ~21:15
 
 ---
 
@@ -184,6 +184,21 @@ Complementa la 1.5 y la 1.21 con lo que se definió al implementar. Cada regla t
   - **Máscara con etiqueta: `[TARJETA OCULTA]`, `[CÓDIGO OCULTO]`, `[CLAVE OCULTA]`.** Por qué: el LLM entiende qué pasó y puede explicárselo al cliente, y como no quedan dígitos, filtrar dos veces da lo mismo que una (test de idempotencia; la regla de clave no toma un `[CLAVE…]` como clave). Alternativas descartadas: dejar los últimos 4 dígitos (el asistente no los necesita y complica refiltrar); asteriscos sin etiqueta (el LLM no sabe qué dato era).
   - **Resultado: `FilterResult(text, found: frozenset[SensitiveKind])`, dataclass inmutable, con `SensitiveKind` como `StrEnum` CARD / CODE / PASSWORD.** Por qué: explícito y tipado; el agente o el canal arma una advertencia por tipo. Alternativas descartadas: una tupla con strings sueltos; la lista de posiciones de cada hallazgo (nadie la usa).
   - **`/login` lo procesa el canal antes del filtro:** el teléfono del comando nunca pasa por el filtro ni llega al LLM.
+- **Agregados durante la implementación** (en la revisión de cada grupo del change):
+  - **Plural opcional para codigo, token, pin y clave** ("los códigos son 1234 y 5678" enmascara los dos). cvv, cvc y sms quedan sin plural.
+  - **La ventana de códigos no cruza `. ? !`:** una palabra de contexto pegada a esa puntuación ("clave?", "token.") no abre ventana, y una `. ? !` más adentro la corta ("el token llegó tarde. Pagué 1500 pesos" no enmascara nada). El punto entre dígitos no corta: "10.30" y "1.500" son una sola palabra, así que "el sms de las 10.30 decía 4829" enmascara el 4829.
+  - **Se enmascaran todos los números de la ventana, y las ventanas se pueden superponer** ("el código es 123 o 456"; "el cvv es 123 y el pin es 4567"). La búsqueda consume solo la palabra de contexto y lee la ventana hacia adelante sin consumirla, así una palabra de contexto dentro de otra ventana abre la suya. Las posiciones de los números se juntan y se reemplazan al final, de derecha a izquierda. Mismo criterio: enmascarar de más es barato.
+  - **Reintento sin el grupo final de la tarjeta:** "4111 1111 1111 1111 123" (tarjeta y un CVV sin palabra de contexto) entra como 4-4-4-4 con grupo final, son 19 dígitos y no pasa Luhn; sin el reintento, la tarjeta entera pasaba. Ahora se prueban los 16 sin el grupo final y queda "[TARJETA OCULTA] 123".
+  - **Por qué la tarjeta va primero en el orden tarjeta, clave, código** (además de lo de clave antes que código, arriba): son los dos casos de fuga que encontró la comprobación por mutación (ver 1.24). Si la clave fuera antes, "mi clave es 4111 1111 1111 1111" tomaría solo "4111" como clave y dejaría a la vista dígitos de la tarjeta, que ya no tendrían largo de tarjeta. Si el código fuera antes, "el sms decía que mi tarjeta 4111 1111 1111 1111 está bloqueada" enmascararía "4111" como código (es la 5.ª palabra después de "sms") y quedarían 12 dígitos a la vista.
+
+### 1.24 Filtro de datos sensibles: lo que encontró la comprobación por mutación
+Cada regla se rompió a propósito para ver si algún test fallaba. Estas mutaciones sobrevivieron al principio y cada una se resolvió con un caso nuevo (o sacando código que ningún test podía romper):
+- **`re.sub` y el CBU (corrige la explicación de 1.23).** En 1.23 se dijo que, sin bordes, 5 de las 49 ventanas de 13 a 19 dígitos del CBU pasan Luhn. Pero `re.sub` no evalúa todas las ventanas: en cada posición toma la más larga (19 dígitos), y si Luhn falla la deja como está y sigue buscando después de ella. Sin bordes, entonces, solo se evalúan los primeros 19 dígitos (sin borde derecho) o los últimos 19 (sin borde izquierdo). Con el CBU de la spec ninguno de los dos pasa Luhn, así que las mutaciones de bordes sobrevivían. Se agregó un número de 22 dígitos armado para que los primeros y los últimos 19 pasen Luhn (`2850590940090418137000`), que sí las detecta.
+- **El `\b` de "cónclave".** Sin el `\b` inicial, "clave" se encuentra dentro de otra palabra: "el cónclave es mañana" enmascaraba "mañana" (regla de clave) y "el cónclave de 2025 fue largo" enmascaraba el 2025 (regla de código). El `\b` final se sacó de la regla de clave y no se puso en la de código: lo que sigue a la palabra (un espacio, `:` o `=`, y en la de código también una coma o un punto y coma) ya excluye una letra pegada, así que ninguna prueba podía romperlo.
+- **Palabras del medio codiciosas en la clave.** Las hasta 3 palabras entre "clave" y el conector se buscan de a una, de menos a más (`{0,3}?`), y así gana el primer conector. Sin el `?`, gana el más lejano: "mi clave es Nimbo2024 y es nueva" enmascaraba "nueva" y dejaba pasar la clave.
+- **La guarda `(?<!\[)` por idempotencia.** Las máscaras contienen palabras clave: `[CLAVE OCULTA]` tiene "CLAVE" y `[CÓDIGO OCULTO]` tiene "CÓDIGO". Sin la guarda, una segunda pasada sobre "mi clave es [CLAVE OCULTA] y no es fácil" enmascaraba "fácil". En la regla de código pasa ya en la primera pasada, porque corre después de la de clave: en "mi clave es Nimbo2024 y después pagué 1500 pesos", el 1500 queda a 5 palabras de la "CLAVE" de la máscara.
+- **Los dos órdenes de reglas que sobrevivían:** clave > tarjeta > código y clave > código > tarjeta. Ningún caso tenía una tarjeta donde otra regla pudiera tomarla primero. Se agregaron los dos casos de fuga descritos en 1.23 (tarjeta después de "clave es" y tarjeta dentro de la ventana de "sms").
+- **También en la regla de códigos:** el corte por `. ? !` sobrevivía porque los casos tenían la puntuación pegada a la palabra de contexto, donde ya corta el separador; y que el punto entre dígitos no corte la ventana sobrevivía porque en ningún caso había un número después de un monto. Se resolvieron con "el token llegó tarde. Pagué 1500 pesos", "el pin no anda? Pagué 1500 pesos" y "el sms de las 10.30 decía 4829".
 
 ---
 
@@ -212,6 +227,7 @@ Complementa la 1.5 y la 1.21 con lo que se definió al implementar. Cada regla t
 ## 5. Tiempo dedicado
 - Lunes 7/12: [franja] — análisis de la consigna y planificación.
 - Martes 8/12: 14:15 a ~19:20, Pasos 1 a 3 (setup, capa de datos y buscador del FAQ).
+- Martes 8/12: ~19:30 a ~21:15, Paso 4 (filtro de datos sensibles).
 - [Completar franjas reales y sumar el total al final.]
 
 ## 6. Ideas para "qué le faltaría a un banco real" (a evaluar; todavía no decididas)
@@ -222,6 +238,15 @@ Complementa la 1.5 y la 1.21 con lo que se definió al implementar. Cada regla t
 - Defensas más fuertes contra prompt injection.
 - Derivación real a agentes humanos.
 - Cumplimiento normativo y política de retención de datos.
+
+**Límites conocidos del filtro de datos sensibles** (para el README; decididos y documentados con tests o en los riesgos del diseño de `add-sensitive-data-filter`):
+- Tarjetas escritas con punto o barra entre grupos ("4111.1111.1111.1111") no se enmascaran: solo espacio o guion separan grupos, para que montos y fechas nunca armen una tarjeta.
+- Tarjetas con agrupaciones poco comunes ("4111 11111111 1111", 14 dígitos en 4-6-4) no se enmascaran, y tampoco una tarjeta mal tipeada que no pasa Luhn.
+- Un teléfono escrito pegado y sin "+" que justo pasa Luhn ("5491155550003") se enmascara como tarjeta. Con "+" no pasa, y el teléfono del `/login` no pasa por el filtro.
+- Un PIN o código escrito con punto o coma ("mi pin es 1.234") se toma como monto y no se enmascara.
+- Un número que está a 6 palabras o más de la palabra de contexto no se enmascara. Las palabras de contexto en plural sí cuentan (códigos, tokens, pins, claves); "código" a secas también dispara, así que "mi código es 1234" sí se enmascara.
+- Una clave con espacios se enmascara a medias. Tampoco se enmascara una clave sin conector ("clave Nimbo2024") o con más de 3 palabras antes del conector ("mi clave de la app nueva es Nimbo2024").
+- Falsos positivos aceptados (enmascarar de más es barato, dejar pasar un dato no): "mi clave es incorrecta", "la clave de home banking es incorrecta", "el pin lo cambié hace 120 días", un año cerca de una palabra de contexto ("el token vence en 2027") y "mi código de gestión es 12345" (este último se evita con el formato del número de gestión, `add-human-escalation`).
 
 ## 7. Pendientes
 - Cargar la hora de inicio en `PLAN.md` y las franjas de tiempo en este documento.
