@@ -1,9 +1,11 @@
-"""The assistant's core: the tool calling loop with Claude.
+"""The assistant's core: what every channel calls, and the tool calling loop with Claude.
 
-One turn sends the conversation so far plus the client's (already masked)
-message, runs the tools the model asks for, and repeats until the model
-answers with text, up to MAX_TOOL_ROUNDS rounds of tools. Any failure gives
-the client a fixed, friendly message; the technical detail goes to the log.
+handle_message takes the client's text as typed: a command is answered here,
+anything else goes through the sensitive data filter and then to run_turn. One
+turn sends the conversation so far plus the masked message, runs the tools the
+model asks for, and repeats until the model answers with text, up to
+MAX_TOOL_ROUNDS rounds of tools. Any failure gives the client a fixed, friendly
+message; the technical detail goes to the log.
 """
 
 import logging
@@ -16,7 +18,8 @@ from anthropic.types import Message, MessageParam, ToolResultBlockParam
 from nimbo.clients import Client
 from nimbo.faq import Retriever
 from nimbo.prompt import SYSTEM_PROMPT
-from nimbo.session import Session
+from nimbo.sensitive import SensitiveKind, mask_sensitive
+from nimbo.session import Session, handle_command
 from nimbo.tools import run_tool, tool_definitions
 
 MODEL = "claude-haiku-5-5"
@@ -48,6 +51,57 @@ class Assistant:
     llm: anthropic.Anthropic
     retriever: Retriever
     clients: Sequence[Client]
+
+
+# Fixed warnings, written here and never by the LLM: one per kind of data found.
+WARNINGS: dict[SensitiveKind, str] = {
+    SensitiveKind.CARD: (
+        "Atención: ocultamos el número de tarjeta que escribiste. "
+        "Nunca compartas el número completo de tu tarjeta en una conversación."
+    ),
+    SensitiveKind.PASSWORD: (
+        "Atención: ocultamos la clave que escribiste. "
+        "Banco Nimbo nunca te va a pedir tu clave de home banking; no la compartas con nadie."
+    ),
+    SensitiveKind.CODE: (
+        "Atención: ocultamos el código que escribiste. Banco Nimbo nunca te va a pedir "
+        "el código de seguridad de tu tarjeta ni el código del token o de un SMS."
+    ),
+}
+# The filter returns a frozenset, which has no order: the order shown comes from here.
+WARNING_ORDER = (SensitiveKind.CARD, SensitiveKind.PASSWORD, SensitiveKind.CODE)
+
+
+@dataclass(frozen=True)
+class Reply:
+    """What a channel shows: the warnings first, then the text."""
+
+    warnings: tuple[str, ...]
+    text: str
+
+
+def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
+    """Answer one client message as typed, in this order: command, filter, LLM.
+
+    A command is answered with its fixed text and never reaches the filter nor
+    the LLM. Anything else is masked; the LLM and the history only ever see the
+    masked text, and the warnings go only to the client. Any unexpected error
+    (not only from the API: a bug in a tool, say) gives ERROR_MESSAGE, keeping
+    the warnings already found, so one bad message never ends the conversation.
+    """
+    warnings: tuple[str, ...] = ()
+    try:
+        command_reply = handle_command(session, text, assistant.clients)
+        if command_reply is not None:
+            return Reply(warnings=(), text=command_reply)
+        filtered = mask_sensitive(text)
+        warnings = tuple(WARNINGS[kind] for kind in WARNING_ORDER if kind in filtered.found)
+        answer = run_turn(assistant, session, filtered.text)
+    except Exception as error:
+        # Only the type: the message or a traceback could quote the client's text.
+        logger.error("Unexpected error handling a message: %s", type(error).__name__)
+        return Reply(warnings=warnings, text=ERROR_MESSAGE)
+    return Reply(warnings=warnings, text=answer)
 
 
 def run_turn(assistant: Assistant, session: Session, masked_text: str) -> str:

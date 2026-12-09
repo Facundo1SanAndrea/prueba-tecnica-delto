@@ -52,7 +52,7 @@ class FakeLLM:
     test, so a test always says how many calls it expects.
     """
 
-    def __init__(self, script: Iterable[Message | Exception]) -> None:
+    def __init__(self, script: Iterable[Message | BaseException]) -> None:
         self._script = list(script)
         self.requests: list[dict[str, Any]] = []
         self.messages = self  # so the agent can call llm.messages.create(...)
@@ -62,7 +62,7 @@ class FakeLLM:
         if not self._script:
             raise AssertionError(f"FakeLLM got call {len(self.requests)} but its script ended")
         item = self._script.pop(0)
-        if isinstance(item, Exception):
+        if isinstance(item, BaseException):  # KeyboardInterrupt too
             raise item
         return item
 
