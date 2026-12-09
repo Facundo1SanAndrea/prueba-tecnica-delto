@@ -4,12 +4,21 @@ Commands are handled here, before the sensitive data filter and the LLM, so the
 phone of a /login never reaches either of them. Every reply is fixed text.
 """
 
+import secrets
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from anthropic.types import MessageParam
 
 from nimbo.clients import Client, find_client_by_phone
+from nimbo.metrics import (
+    COMMAND_LOGIN_FAILED,
+    COMMAND_LOGIN_OK,
+    COMMAND_LOGOUT,
+    COMMAND_UNKNOWN,
+    ToolUse,
+)
 
 LOGIN_COMMAND = "/login"
 LOGOUT_COMMAND = "/logout"
@@ -33,6 +42,11 @@ UNKNOWN_COMMAND = (
 )
 
 
+def new_conversation_id() -> str:
+    """A random id for the metrics: 16 hex characters, unrelated to who is writing."""
+    return secrets.token_hex(8)
+
+
 @dataclass
 class Session:
     """State of one conversation: who is identified and what was said.
@@ -50,6 +64,19 @@ class Session:
     # The client's message of the current turn, already masked. It is not in the
     # history yet when a tool opens a ticket; the core empties it when a turn starts.
     current_message: str | None = None
+    # For the metrics: a random id, never derived from the client or the phone,
+    # renewed by every successful /login and every /logout.
+    conversation_id: str = field(default_factory=new_conversation_id)
+    # The tools run in the current turn, as the metrics see them (no input, no
+    # result text); the core empties it when a turn starts.
+    turn_tools: list[ToolUse] = field(default_factory=list)
+
+
+class CommandReply(NamedTuple):
+    """A command's fixed reply and what it did, for the metrics (never its argument)."""
+
+    text: str
+    kind: str
 
 
 def conversation_text(history: list[MessageParam], current_message: str | None) -> str | None:
@@ -73,7 +100,7 @@ def conversation_text(history: list[MessageParam], current_message: str | None) 
     return "\n\n".join(lines)
 
 
-def handle_command(session: Session, text: str, clients: Iterable[Client]) -> str | None:
+def handle_command(session: Session, text: str, clients: Iterable[Client]) -> CommandReply | None:
     """Handle a command and return its fixed reply, or None if the text is not a command.
 
     A command is any text that starts with "/" (leading spaces ignored),
@@ -91,26 +118,28 @@ def handle_command(session: Session, text: str, clients: Iterable[Client]) -> st
         return _login(session, argument, clients)
     if command == LOGOUT_COMMAND:
         return _logout(session)
-    return UNKNOWN_COMMAND
+    return CommandReply(UNKNOWN_COMMAND, COMMAND_UNKNOWN)
 
 
-def _login(session: Session, phone: str, clients: Iterable[Client]) -> str:
+def _login(session: Session, phone: str, clients: Iterable[Client]) -> CommandReply:
     """Identify the client by phone. A failed login leaves the session as it was."""
     client = find_client_by_phone(clients, phone)
     if client is None:
-        return LOGIN_NOT_FOUND
+        return CommandReply(LOGIN_NOT_FOUND, COMMAND_LOGIN_FAILED)
     # A new login always starts a new conversation, also when switching
     # clients: one client's data must never stay in another one's context.
     session.client = client
     session.history.clear()
     session.ticket_number = None
-    return LOGIN_OK.format(name=client.name)
+    session.conversation_id = new_conversation_id()
+    return CommandReply(LOGIN_OK.format(name=client.name), COMMAND_LOGIN_OK)
 
 
-def _logout(session: Session) -> str:
+def _logout(session: Session) -> CommandReply:
     """Close the session and empty the history, with or without a client."""
     had_client = session.client is not None
     session.client = None
     session.history.clear()
     session.ticket_number = None
-    return LOGOUT_OK if had_client else LOGOUT_NO_SESSION
+    session.conversation_id = new_conversation_id()
+    return CommandReply(LOGOUT_OK if had_client else LOGOUT_NO_SESSION, COMMAND_LOGOUT)

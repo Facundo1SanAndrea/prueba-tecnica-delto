@@ -3,12 +3,14 @@
 import pytest
 
 from nimbo.clients import Client, load_clients
+from nimbo.metrics import COMMAND_LOGIN_FAILED, COMMAND_LOGIN_OK, COMMAND_LOGOUT, COMMAND_UNKNOWN
 from nimbo.session import (
     LOGIN_NOT_FOUND,
     LOGIN_OK,
     LOGOUT_NO_SESSION,
     LOGOUT_OK,
     UNKNOWN_COMMAND,
+    CommandReply,
     Session,
     handle_command,
 )
@@ -59,8 +61,8 @@ def test_login_identifies_the_client_and_confirms_with_the_name(clients):
 
     reply = handle_command(session, f"/login {LUCIA_PHONE}", clients)
 
-    assert reply == LOGIN_OK.format(name="Lucía Ferreyra")
-    assert reply == "Listo, Lucía Ferreyra. Ya podés consultar tus saldos y movimientos."
+    assert reply == CommandReply(LOGIN_OK.format(name="Lucía Ferreyra"), COMMAND_LOGIN_OK)
+    assert reply.text == "Listo, Lucía Ferreyra. Ya podés consultar tus saldos y movimientos."
     assert session.client is not None
     assert session.client.id == "c-001"
 
@@ -79,7 +81,9 @@ def test_login_identifies_the_client_and_confirms_with_the_name(clients):
 def test_login_variants_identify_the_same_client(clients, text):
     session = Session()
 
-    assert handle_command(session, text, clients) == LOGIN_OK.format(name="Lucía Ferreyra")
+    assert handle_command(session, text, clients) == CommandReply(
+        LOGIN_OK.format(name="Lucía Ferreyra"), COMMAND_LOGIN_OK
+    )
     assert session.client is not None
     assert session.client.id == "c-001"
 
@@ -97,7 +101,7 @@ def test_login_while_logged_in_switches_client_and_empties_the_history(clients):
 
     reply = handle_command(session, f"/login {MARTIN_PHONE}", clients)
 
-    assert reply == LOGIN_OK.format(name="Martín Sosa")
+    assert reply == CommandReply(LOGIN_OK.format(name="Martín Sosa"), COMMAND_LOGIN_OK)
     assert session.client is not None
     assert session.client.id == "c-002"
     assert session.history == []
@@ -123,11 +127,14 @@ INVALID_LOGINS = [
 ]
 
 
+NOT_FOUND_REPLY = CommandReply(LOGIN_NOT_FOUND, COMMAND_LOGIN_FAILED)
+
+
 @pytest.mark.parametrize("text", INVALID_LOGINS)
 def test_invalid_login_gives_the_format_message_and_keeps_an_empty_session(clients, text):
     session = Session()
 
-    assert handle_command(session, text, clients) == LOGIN_NOT_FOUND
+    assert handle_command(session, text, clients) == NOT_FOUND_REPLY
     assert session.client is None
 
 
@@ -136,7 +143,7 @@ def test_invalid_login_while_logged_in_keeps_the_client_and_the_history(clients,
     lucia = _client(clients, "c-001")
     session = _session_with_history(lucia)
 
-    assert handle_command(session, text, clients) == LOGIN_NOT_FOUND
+    assert handle_command(session, text, clients) == NOT_FOUND_REPLY
     assert session.client is lucia
     assert len(session.history) == 2
 
@@ -161,7 +168,7 @@ def test_not_found_message_hints_at_no_valid_phone(clients):
 def test_logout_closes_the_session_and_empties_the_history(clients):
     session = _session_with_history(_client(clients, "c-001"))
 
-    assert handle_command(session, "/logout", clients) == LOGOUT_OK
+    assert handle_command(session, "/logout", clients) == CommandReply(LOGOUT_OK, COMMAND_LOGOUT)
     assert session.client is None
     assert session.history == []
 
@@ -169,7 +176,9 @@ def test_logout_closes_the_session_and_empties_the_history(clients):
 def test_logout_without_a_session_says_so_and_empties_the_history(clients):
     session = _session_with_history()
 
-    assert handle_command(session, "/logout", clients) == LOGOUT_NO_SESSION
+    assert handle_command(session, "/logout", clients) == CommandReply(
+        LOGOUT_NO_SESSION, COMMAND_LOGOUT
+    )
     assert session.client is None
     assert session.history == []
 
@@ -178,7 +187,7 @@ def test_logout_without_a_session_says_so_and_empties_the_history(clients):
 def test_logout_variants(clients, text):
     session = _session_with_history(_client(clients, "c-001"))
 
-    assert handle_command(session, text, clients) == LOGOUT_OK
+    assert handle_command(session, text, clients) == CommandReply(LOGOUT_OK, COMMAND_LOGOUT)
     assert session.client is None
 
 
@@ -199,7 +208,7 @@ def test_unknown_command_gets_the_list_of_valid_commands(clients, text):
     session = _session_with_history()
 
     # A reply (not None) means the text is handled here and never goes to the LLM.
-    assert handle_command(session, text, clients) == UNKNOWN_COMMAND
+    assert handle_command(session, text, clients) == CommandReply(UNKNOWN_COMMAND, COMMAND_UNKNOWN)
     assert session.client is None
     assert len(session.history) == 2
 

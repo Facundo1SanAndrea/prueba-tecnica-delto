@@ -124,8 +124,25 @@ def record_turn(
     """Store one turn and its events, in order, and return the turn's id.
 
     Events: each tool (name and label), followed by its topic if it has one,
-    then each kind of sensitive data found, always in the same order.
+    then each kind of sensitive data found, always in the same order. All in
+    one transaction: if an insert fails, nothing of the turn is kept.
     """
+    with connection:  # commit at the end, or roll back if anything fails
+        return _insert_turn(
+            connection, day, conversation_id, identified, kind, outcome, tools, sensitive
+        )
+
+
+def _insert_turn(
+    connection: sqlite3.Connection,
+    day: datetime.date,
+    conversation_id: str,
+    identified: bool,
+    kind: str,
+    outcome: str,
+    tools: Sequence[ToolUse],
+    sensitive: Iterable[SensitiveKind],
+) -> int:
     cursor = connection.execute(
         "INSERT INTO turns (day, conversation_id, identified, kind, outcome)"
         " VALUES (?, ?, ?, ?, ?)",
@@ -146,5 +163,4 @@ def record_turn(
         "INSERT INTO turn_events (turn_id, kind, value, label) VALUES (?, ?, ?, ?)",
         [(turn_id, event_kind, value, label) for event_kind, value, label in events],
     )
-    connection.commit()
     return turn_id

@@ -51,6 +51,11 @@ GET_BALANCE = "get_balance"
 GET_MOVEMENTS = "get_movements"
 ESCALATE_TO_HUMAN = "escalate_to_human"
 REPORT_UNRECOGNIZED_MOVEMENT = "report_unrecognized_movement"
+# Every tool that exists. The metrics keep a tool's name only if it is here:
+# the name in a tool call is text the LLM wrote, and it may invent one.
+TOOL_NAMES = frozenset(
+    {SEARCH_FAQ, GET_BALANCE, GET_MOVEMENTS, ESCALATE_TO_HUMAN, REPORT_UNRECOGNIZED_MOVEMENT}
+)
 
 SEARCH_FAQ_TOOL: ToolParam = {
     "name": SEARCH_FAQ,

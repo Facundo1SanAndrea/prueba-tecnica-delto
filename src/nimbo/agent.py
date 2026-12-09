@@ -8,10 +8,11 @@ MAX_TOOL_ROUNDS rounds of tools. Any failure gives the client a fixed, friendly
 message; the technical detail goes to the log.
 """
 
+import datetime
 import logging
 import sqlite3
 import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,10 +21,18 @@ from anthropic.types import Message, MessageParam, ToolResultBlockParam
 
 from nimbo.clients import Client
 from nimbo.faq import Retriever
+from nimbo.metrics import (
+    KIND_COMMAND,
+    KIND_MESSAGE,
+    UNKNOWN_TOOL,
+    ToolUse,
+    classify_turn,
+    record_turn,
+)
 from nimbo.prompt import SYSTEM_PROMPT
 from nimbo.sensitive import SensitiveKind, mask_sensitive
 from nimbo.session import Session, handle_command
-from nimbo.tools import run_tool, tool_definitions
+from nimbo.tools import TOOL_NAMES, run_tool, tool_definitions
 
 MODEL = "claude-haiku-5-5"
 # Thinking counts toward max_tokens on Haiku 5.5, so this leaves room for it.
@@ -54,13 +63,15 @@ class Assistant:
     """What every conversation shares, built once at startup and never changed.
 
     `llm` is the Anthropic client, or anything with the same messages.create
-    (the tests use a fake one).
+    (the tests use a fake one). `today` gives the day stored in the metrics;
+    the tests pass a fixed one.
     """
 
     llm: anthropic.Anthropic
     retriever: Retriever
     clients: Sequence[Client]
     db: sqlite3.Connection
+    today: Callable[[], datetime.date] = datetime.date.today
 
 
 # Fixed warnings, written here and never by the LLM: one per kind of data found.
@@ -102,25 +113,78 @@ def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
 
     One confirmation per ticket opened during the turn, by any tool, also when
     the turn fails: the ticket exists anyway and the client needs its number.
+
+    Every turn, a command too, leaves a metrics record at the end, in the
+    conversation where it was typed (a /login or /logout renews the id).
     """
     # Only this turn's tickets: whatever a previous turn left is not shown again.
     session.new_tickets.clear()
     session.current_message = None  # a command or a failed filter leaves none
+    session.turn_tools.clear()
+    conversation_id = session.conversation_id
+    identified = session.client is not None
     warnings: tuple[str, ...] = ()
+    found: frozenset[SensitiveKind] = frozenset()
+    command_kind: str | None = None
     try:
         command_reply = handle_command(session, text, assistant.clients)
         if command_reply is not None:
-            return Reply(warnings=(), text=command_reply)
-        filtered = mask_sensitive(text)
-        warnings = tuple(WARNINGS[kind] for kind in WARNING_ORDER if kind in filtered.found)
-        # Masked, never the text as typed: a ticket opened in this turn keeps it.
-        session.current_message = filtered.text
-        answer = run_turn(assistant, session, filtered.text)
+            command_kind = command_reply.kind
+            answer = command_reply.text
+        else:
+            filtered = mask_sensitive(text)
+            found = filtered.found
+            warnings = tuple(WARNINGS[kind] for kind in WARNING_ORDER if kind in found)
+            # Masked, never the text as typed: a ticket opened in this turn keeps it.
+            session.current_message = filtered.text
+            answer = run_turn(assistant, session, filtered.text)
     except Exception as error:
         _log_unexpected_error(error)
         answer = ERROR_MESSAGE
+    if command_kind is not None:
+        _record(assistant, conversation_id, identified, KIND_COMMAND, command_kind)
+    else:
+        outcome = classify_turn(answer == ERROR_MESSAGE, session.turn_tools)
+        _record(
+            assistant,
+            conversation_id,
+            identified,
+            KIND_MESSAGE,
+            outcome,
+            session.turn_tools,
+            found,
+        )
     notices = tuple(TICKET_NOTICE.format(number=number) for number in session.new_tickets)
     return Reply(warnings=warnings, text=answer, ticket_notices=notices)
+
+
+def _record(
+    assistant: Assistant,
+    conversation_id: str,
+    identified: bool,
+    kind: str,
+    outcome: str,
+    tools: Sequence[ToolUse] = (),
+    sensitive: Iterable[SensitiveKind] = (),
+) -> None:
+    """Store the turn's metrics; a database error never changes the client's reply.
+
+    Only sqlite3.Error is caught, and only its type is logged: any other
+    exception here is a bug, and the tests must see it.
+    """
+    try:
+        record_turn(
+            assistant.db,
+            day=assistant.today(),
+            conversation_id=conversation_id,
+            identified=identified,
+            kind=kind,
+            outcome=outcome,
+            tools=tools,
+            sensitive=sensitive,
+        )
+    except sqlite3.Error as error:
+        logger.error("Could not record the turn metrics: %s", type(error).__name__)
 
 
 def run_turn(assistant: Assistant, session: Session, masked_text: str) -> str:
@@ -171,6 +235,10 @@ def run_turn(assistant: Assistant, session: Session, masked_text: str) -> str:
         for call in tool_calls:
             tool_input = call.input if isinstance(call.input, dict) else {}
             outcome = run_tool(call.name, tool_input, session, assistant.retriever, assistant.db)
+            # For the metrics: the name only if the tool exists (the LLM wrote
+            # it), the fixed label and topic, never the input nor the result.
+            name = call.name if call.name in TOOL_NAMES else UNKNOWN_TOOL
+            session.turn_tools.append(ToolUse(name, outcome.metric_label, outcome.topic))
             results.append(
                 {
                     "type": "tool_result",
