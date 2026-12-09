@@ -23,6 +23,10 @@ LOGIN_NOT_FOUND = (
 )
 LOGOUT_OK = "Cerraste la sesión. Para volver a consultar tus cuentas, usá /login."
 LOGOUT_NO_SESSION = "No hay ninguna sesión abierta."
+ROLE_LABELS = {"user": "Cliente", "assistant": "Asistente"}
+MAX_TRANSCRIPT_TURNS = 10  # of the history; the current message goes in on top
+OMITTED_MARK = "[se omitieron {count} mensajes anteriores]"
+
 UNKNOWN_COMMAND = (
     "No conozco ese comando. Los comandos válidos son /login +54911… "
     "(para identificarte con tu teléfono) y /logout (para cerrar la sesión)."
@@ -43,6 +47,30 @@ class Session:
     # Every ticket opened during the current turn, by any tool, in order. The
     # core empties it when a turn starts and shows one confirmation per number.
     new_tickets: list[str] = field(default_factory=list)
+    # The client's message of the current turn, already masked. It is not in the
+    # history yet when a tool opens a ticket; the core empties it when a turn starts.
+    current_message: str | None = None
+
+
+def conversation_text(history: list[MessageParam], current_message: str | None) -> str | None:
+    """The conversation for a ticket: who said what, oldest first, current message last.
+
+    Only text is kept in the history (D2), already masked on the client's side.
+    At most the last MAX_TRANSCRIPT_TURNS turns of the history go in, plus the
+    current message, which always does; a cut is announced at the top. A
+    message is never cut in half. Returns None if there is nothing to keep.
+    """
+    kept = history[-2 * MAX_TRANSCRIPT_TURNS :]
+    lines = [f"{ROLE_LABELS[message['role']]}: {message['content']}" for message in kept]
+    if current_message is not None:
+        lines.append(f"{ROLE_LABELS['user']}: {current_message}")
+    if not lines:
+        return None
+    omitted = len(history) - len(kept)
+    if omitted:
+        lines.insert(0, OMITTED_MARK.format(count=omitted))
+    # A blank line between messages: a message with line breaks stays readable.
+    return "\n\n".join(lines)
 
 
 def handle_command(session: Session, text: str, clients: Iterable[Client]) -> str | None:

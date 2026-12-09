@@ -105,6 +105,7 @@ def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
     """
     # Only this turn's tickets: whatever a previous turn left is not shown again.
     session.new_tickets.clear()
+    session.current_message = None  # a command or a failed filter leaves none
     warnings: tuple[str, ...] = ()
     try:
         command_reply = handle_command(session, text, assistant.clients)
@@ -112,6 +113,8 @@ def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
             return Reply(warnings=(), text=command_reply)
         filtered = mask_sensitive(text)
         warnings = tuple(WARNINGS[kind] for kind in WARNING_ORDER if kind in filtered.found)
+        # Masked, never the text as typed: a ticket opened in this turn keeps it.
+        session.current_message = filtered.text
         answer = run_turn(assistant, session, filtered.text)
     except Exception as error:
         _log_unexpected_error(error)

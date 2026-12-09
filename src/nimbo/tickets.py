@@ -49,8 +49,12 @@ CREATE TABLE IF NOT EXISTS tickets (
 )
 """
 # details: a JSON with the data of the movement in question, for an
-# unrecognized movement; NULL otherwise. conversation (the masked chat) is
-# filled by a later feature; for now it stays NULL.
+# unrecognized movement; NULL otherwise. conversation: the masked transcript
+# of the chat, for the person who handles the ticket.
+
+
+def _masked(text: str | None) -> str | None:
+    return mask_sensitive(text).text if text is not None else None
 
 
 def connect(path: Path | str) -> sqlite3.Connection:
@@ -79,26 +83,38 @@ def create_ticket(
     priority: str,
     reason: str,
     details: str | None = None,
+    conversation: str | None = None,
     new_number: Callable[[], str] = new_ticket_number,
 ) -> str:
     """Store a new ticket and return its gestión number.
 
     The caller decides the client (from the session) and the priority; this
     function never reads them from the LLM. `details` is stored as given: the
-    caller builds it from the bank's data. If a number is already taken,
-    another one is generated, up to MAX_NUMBER_ATTEMPTS times.
+    caller builds it from the bank's data. The reason and the conversation are
+    masked here, even if the caller already masked them. If a number is
+    already taken, another one is generated, up to MAX_NUMBER_ATTEMPTS times.
     """
     masked_reason = mask_sensitive(reason).text
+    masked_conversation = _masked(conversation)
     created_at = datetime.datetime.now().isoformat(timespec="seconds")
     for _ in range(MAX_NUMBER_ATTEMPTS):
         number = new_number()
         try:
             with connection:  # commits, or rolls back on error
                 connection.execute(
-                    "INSERT INTO tickets"
-                    " (number, created_at, client_id, category, priority, reason, details)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (number, created_at, client_id, category, priority, masked_reason, details),
+                    "INSERT INTO tickets (number, created_at, client_id, category,"
+                    " priority, reason, details, conversation)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        number,
+                        created_at,
+                        client_id,
+                        category,
+                        priority,
+                        masked_reason,
+                        details,
+                        masked_conversation,
+                    ),
                 )
         except sqlite3.IntegrityError as error:
             # Only a repeated number is retried; any other constraint is a bug.
@@ -128,15 +144,20 @@ def find_ticket(
     return row[0] if row is not None else None
 
 
-def add_reason(connection: sqlite3.Connection, number: str, reason: str) -> None:
-    """Append a new reason to an existing ticket, masked, after the ones it had.
+def add_reason(
+    connection: sqlite3.Connection, number: str, reason: str, conversation: str | None = None
+) -> None:
+    """Append a new reason to an existing ticket and replace its conversation, both masked.
 
     For a second escalation in the same conversation: the number stays the
-    same, but what the client asked for this time is not lost.
+    same, but what the client asked for this time is not lost, and the
+    conversation shown is the current one, which explains the new reason.
     """
     masked_reason = mask_sensitive(reason).text
     with connection:
         connection.execute(
-            "UPDATE tickets SET reason = reason || ? || ? WHERE number = ?",
-            (REASON_SEPARATOR, masked_reason, number),
+            # COALESCE: without a new conversation, the one it had is kept, not erased.
+            "UPDATE tickets SET reason = reason || ? || ?,"
+            " conversation = COALESCE(?, conversation) WHERE number = ?",
+            (REASON_SEPARATOR, masked_reason, _masked(conversation), number),
         )

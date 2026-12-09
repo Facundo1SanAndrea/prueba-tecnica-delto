@@ -26,7 +26,7 @@ from nimbo.clients import (
     get_movements,
 )
 from nimbo.faq import Retriever
-from nimbo.session import Session
+from nimbo.session import Session, conversation_text
 from nimbo.tickets import (
     CATEGORY_UNRECOGNIZED_MOVEMENT,
     ESCALATION_CATEGORIES,
@@ -239,7 +239,9 @@ def open_ticket(
 
     Every tool that opens a ticket goes through here: the client always comes
     from the session (None if nobody is identified), never from the LLM, and
-    the core shows one confirmation per number in session.new_tickets.
+    the core shows one confirmation per number in session.new_tickets. The
+    conversation also comes from the session: what was said since the last
+    /login, plus this turn's masked message.
     """
     client_id = session.client.id if session.client is not None else None
     number = create_ticket(
@@ -249,6 +251,7 @@ def open_ticket(
         priority=priority,
         reason=reason,
         details=details,
+        conversation=conversation_text(session.history, session.current_message),
     )
     session.new_tickets.append(number)
     return number
@@ -290,7 +293,12 @@ def _escalate(
     # new confirmation (nothing is added to session.new_tickets). Its reason is
     # added to the ticket, so what the client asked this time is not lost.
     if session.ticket_number is not None:
-        add_reason(db, session.ticket_number, reason.strip())
+        add_reason(
+            db,
+            session.ticket_number,
+            reason.strip(),
+            conversation_text(session.history, session.current_message),
+        )
         return _json(
             {"ticket_number": session.ticket_number, "already_created": True, "reason_added": True}
         )
