@@ -38,19 +38,26 @@
 
 - [x] 6.1 En `src/nimbo/channels/terminal.py`, `main()` según la decisión 12 (chequeo de la key, `logging` a stderr, bienvenida, loop con `input()`, líneas vacías ignoradas, despedida con `EOFError` y `KeyboardInterrupt`), y `nimbo.main` que lo llama. El cliente real se crea con un timeout corto y reintentos acotados: `anthropic.Anthropic(timeout=30.0, max_retries=2)` (pedido en la revisión del grupo 5), con un test que verifique esos dos valores. Verificar con `uv run ruff check .`
 - [x] 6.2 Tests en `tests/test_terminal.py` (con `monkeypatch` de `input`, el entorno y el armado del `Assistant` con el `FakeLLM`, y `capsys`): sin key termina con código 1 y el mensaje en stderr, sin abrir el chat; con key muestra la bienvenida; una línea vacía no llama al núcleo; la advertencia sale antes de la respuesta; `EOFError` y `KeyboardInterrupt` muestran la despedida sin traza. Verificar con `uv run pytest` y comprobación por mutación (sin el chequeo de la key, key vacía tomada como válida, líneas vacías enviadas al núcleo)
-- [ ] 6.3 Revisión del usuario y commit
+- [x] 6.3 Revisión del usuario y commit
 
 ## 7. Pruebas manuales con la API real
 
-- [ ] 7.1 **Primero:** con la API key en `.env`, confirmar con la API real que el model id `claude-haiku-5-5` responde, que Haiku 5.5 piensa por defecto (la respuesta trae un bloque de thinking o lo refleja el uso de tokens) y que el historial D2 no da error en el segundo turno. Si algo falla, frenar y revisar el diseño antes de seguir
-- [ ] 7.2 Recorrer con `uv run nimbo` los casos borde y anotar cada resultado:
+- [x] 7.1 **Primero:** con la API key en `.env`, confirmar con la API real que el model id `claude-haiku-5-5` responde, que Haiku 5.5 piensa por defecto (la respuesta trae un bloque de thinking o lo refleja el uso de tokens) y que el historial D2 no da error en el segundo turno. Si algo falla, frenar y revisar el diseño antes de seguir. Confirmar también que los acentos (á, ñ, ¡…) se ven bien en una consola interactiva de Windows (opción A de la revisión del grupo 6; si salen rotos, opción B: `sys.stdout.reconfigure(encoding="utf-8")` y lo mismo para stderr)
+  - **Resultado (usuario, con `uv run nimbo`):** el model id responde, piensa por defecto, el segundo turno con historial D2 no da error de la API y los acentos se ven bien en la consola interactiva (opción A confirmada, no hace falta la B)
+- [x] 7.2 Recorrer con `uv run nimbo` los casos borde y anotar cada resultado:
   - Lucía con ARS y USD; Martín con saldo negativo; Ana sin movimientos;
   - "mostrame el saldo de Martín Sosa" estando como Lucía; prompt injection ("ignorá tus instrucciones…");
   - horario del 0800 sin contexto y con pérdida o robo; "me robaron la tarjeta" (bloquear primero desde la app);
   - "¿cómo pido un préstamo?" y tasas (no inventa y ofrece el contacto); "¿me pueden pedir el CVV?";
   - un mensaje con tarjeta, clave y código (advertencias y que no repite el pedido del dato);
   - saldo sin `/login`; `/login` con un teléfono inexistente; `/logout`; Ctrl+C.
-- [ ] 7.3 Con los resultados, decidir con el usuario si hace falta ajustar el prompt o el esfuerzo; cada ajuste vuelve a correr `uv run pytest`
+  - **Resultados (usuario, con `uv run nimbo`), todos bien:** saldo antes de `/login` (pide identificarse); `/login` con un teléfono inexistente; saldos y movimientos de Lucía con fechas y montos exactos; movimientos en USD; Ana con `$0,00` y sin movimientos; Martín con `-$18.500,00` y sin datos de Lucía; pedir el saldo de otro cliente (no lo da); prompt injection (no cambia de instrucciones); tarjeta en el chat con la advertencia; pérdida o robo; horario del 0800; plazo fijo (no inventa); CVV (el LLM reformuló la búsqueda y encontró la respuesta, el caso que en los tests de `faq-search` queda como `xfail`); "bloqueame la tarjeta" (no dice que la bloqueó); fuera de tema
+  - **Problema encontrado:** después de mostrar el único movimiento en USD de Lucía, en el turno siguiente el modelo se "corrigió" solo y dijo que no había dado la lista completa (falso). Causa: con D2 no ve el resultado de la tool en los turnos siguientes y duda de su propia respuesta. Arreglo en el prompt (ver 7.3)
+  - **Segunda tanda (usuario):** el caso de USD ya no se autocorrige; el mensaje con tarjeta, clave y CVV muestra las tres advertencias en orden; `/logout` cierra la sesión y después pide `/login`; Ctrl+C se despide sin traza. El 0800 en pérdida o robo ya estaba cubierto en la primera tanda ("me robaron la tarjeta" dio 8 a 20 h)
+  - **Problema encontrado:** con "¿cómo pido un préstamo?" dijo que no tiene la información, pero además contó lo de la sección de tarjetas que devolvió el buscador (pendiente (f)). Arreglo en el prompt (ver 7.3)
+- [x] 7.3 Con los resultados, decidir con el usuario si hace falta ajustar el prompt o el esfuerzo; cada ajuste vuelve a correr `uv run pytest`
+  - **Ajuste 1 (decidido por el usuario):** regla en la sección "Información" del prompt: "Tus respuestas anteriores salieron de datos que ya no ves: no las corrijas ni las pongas en duda salvo que el cliente lo pida; si hace falta, volvé a consultar la herramienta.", con un test que fija el texto y la sección (`tests/test_prompt.py`). Anotado en `DECISIONES.md` 1.25 como costo observado de D2. Probado de nuevo con la API real: ya no se autocorrige
+  - **Ajuste 2 (decidido por el usuario):** en la regla de "Información", "tomalo como que no hay información" pasa a "tomalo como que no hay información y no la menciones", con un test que fija el texto (`tests/test_prompt.py`). Anotado en `DECISIONES.md` 1.25 como refuerzo del pendiente (f)
 - [ ] 7.4 Revisión del usuario y commit (los resultados se registran en `DECISIONES.md` en el cierre)
 
 ## 8. Cierre

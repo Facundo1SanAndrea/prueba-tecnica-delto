@@ -65,6 +65,28 @@ def test_prompt_says_the_assistant_cannot_make_operations():
     assert "explicá cómo la hace el cliente" in rule
 
 
+def test_prompt_says_not_to_doubt_previous_answers():
+    # The history keeps only text (D2): in later turns the model no longer sees
+    # the tool results behind its own answers. Observed with the real API: it
+    # "corrected" a right answer. The rule must stay in the Información section.
+    rule = (
+        "- Tus respuestas anteriores salieron de datos que ya no ves: no las corrijas ni las "
+        "pongas en duda salvo que el cliente lo pida; si hace falta, volvé a consultar la "
+        "herramienta."
+    )
+    lines = SYSTEM_PROMPT.splitlines()
+    assert rule in lines
+    assert lines.index("Información") < lines.index(rule) < lines.index("Seguridad")
+
+
+def test_off_topic_faq_sections_are_not_mentioned():
+    # Pending item (f): the search can return a section that shares words but
+    # does not answer. Observed with the real API ("¿cómo pido un préstamo?"):
+    # the model said it had no information and then told the cards section.
+    rule = next(line for line in SYSTEM_PROMPT.splitlines() if "comparte palabras" in line)
+    assert rule.endswith("tomalo como que no hay información y no la menciones.")
+
+
 def test_prompt_has_no_line_continuation_leftovers():
     # The source uses "\" at the end of lines; none may leak into the text.
     assert "\\" not in SYSTEM_PROMPT
