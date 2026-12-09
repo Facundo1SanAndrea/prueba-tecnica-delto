@@ -87,6 +87,57 @@ def test_off_topic_faq_sections_are_not_mentioned():
     assert rule.endswith("tomalo como que no hay información y no la menciones.")
 
 
+def _derivation_rules() -> list[str]:
+    lines = SYSTEM_PROMPT.splitlines()
+    start = lines.index("Derivación")
+    end = lines.index("Casos especiales")
+    return lines[start + 1 : end]
+
+
+def test_without_information_the_assistant_offers_derivation_or_the_0800():
+    rule = next(line for line in SYSTEM_PROMPT.splitlines() if "Si no tenés la información" in line)
+    assert "ofrecé derivar la consulta a una persona del equipo de atención" in rule
+    assert "o llamar al 0800-555-6462 (lunes a viernes de 9 a 18 h)" in rule
+
+
+def test_escalation_needs_the_consent_of_the_client():
+    rule = next(line for line in _derivation_rules() if "escalate_to_human" in line)
+    assert "solo si el cliente lo pidió o aceptó tu ofrecimiento" in rule
+    for case in ("un reclamo", "un pedido de hablar con una persona", "no pudiste responder"):
+        assert case in rule
+
+
+def test_no_derivation_offered_for_loss_or_theft_but_given_if_asked():
+    rule = next(line for line in _derivation_rules() if "pérdida o robo" in line)
+    assert rule.startswith("- No ofrezcas derivar por pérdida o robo de tarjeta")
+    assert "bloquearla desde la app y llamar al 0800" in rule
+    assert rule.endswith("Si el cliente igual pide hablar con una persona, derivá.")
+
+
+def test_the_model_never_invents_a_ticket_number():
+    rule = next(line for line in _derivation_rules() if "número de gestión" in line)
+    assert "Nunca inventes un número de gestión" in rule
+    assert "el único válido es el que devuelve la herramienta" in rule
+    assert "el sistema ya se lo muestra al cliente" in rule
+
+
+def test_derivation_section_sits_between_security_and_special_cases():
+    lines = SYSTEM_PROMPT.splitlines()
+    assert lines.index("Seguridad") < lines.index("Derivación") < lines.index("Casos especiales")
+    assert len(_derivation_rules()) == 5  # four rules and the blank line before the next title
+
+
+def test_the_model_never_promises_contact_or_deadlines():
+    # Observed with the real API: "Te van a contactar", even to a client who is
+    # not identified (the bank has no way to reach them); atencion.md promises
+    # no contact either.
+    rule = next(line for line in _derivation_rules() if "contactar" in line)
+    assert rule == (
+        "- No prometas que alguien va a contactar al cliente ni plazos: decile que con el "
+        "número de gestión puede seguir su consulta con el equipo de atención."
+    )
+
+
 def test_prompt_has_no_line_continuation_leftovers():
     # The source uses "\" at the end of lines; none may leak into the text.
     assert "\\" not in SYSTEM_PROMPT

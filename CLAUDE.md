@@ -34,15 +34,17 @@ Hay que construir un asistente conversacional para **Banco Nimbo** (banco fictic
 - Pasos sin change (no agregan comportamiento): setup (pasos 0-1), pruebas manuales, README y entrega (pasos 9-11).
 - **Decidido: 7 changes, variante intermedia** (agente + terminal juntos; historial aparte, después). En orden:
 
-| # | Change | Capability | Paso del `PLAN.md` |
-|---|---|---|---|
-| 1 | `add-client-accounts` | `client-accounts` | 2 |
-| 2 | `add-faq-search` | `faq-search` | 3 |
-| 3 | `add-sensitive-data-filter` | `sensitive-data-filter` | 4 |
-| 4 | `add-assistant-agent` | `assistant-agent` + `terminal-channel` (historial en memoria) | 5 |
-| 5 | `add-conversation-history` | `conversation-history` (reemplaza la lista en memoria por SQLite) | 6 |
-| 6 | `add-human-escalation` | `human-escalation` | 7 |
-| 7 | `add-telegram-channel` | `telegram-channel` | 8 |
+| # | Change | Capability | Paso del `PLAN.md` | Estado |
+|---|---|---|---|---|
+| 1 | `add-client-accounts` | `client-accounts` | 2 | Archivado |
+| 2 | `add-faq-search` | `faq-search` | 3 | Archivado |
+| 3 | `add-sensitive-data-filter` | `sensitive-data-filter` | 4 | Archivado |
+| 4 | `add-assistant-agent` | `assistant-agent` + `terminal-channel` (historial en memoria) | 5 | Archivado |
+| 5 | `add-conversation-history` | `conversation-history` (reemplaza la lista en memoria por SQLite) | 6 | Pasa a "con más tiempo" (1.11) |
+| 6 | `add-human-escalation` | `human-escalation` (tickets en SQLite) | 7 | Cerrado; falta archivar |
+| 7 | `add-telegram-channel` | `telegram-channel` | 8 | Pasa a "con más tiempo" (1.11) |
+
+Después de `add-human-escalation` siguen los extras del cambio de alcance (`DECISIONES.md` 1.11), un change por feature: "no reconozco este movimiento", resumen de la conversación en el ticket, medición de conversaciones, alerta de posible estafa y resumen del mes.
 
 - `openspec/config.yaml` tiene un `context` mínimo (solo restricciones que no se deducen del código; las decisiones de cada feature van en el `design.md` de su change) y rules para `proposal` (fuera de alcance), `design` (alternativas con pros y contras) y `tasks` (pasos chicos y revisables, tests con pytest).
 
@@ -86,4 +88,4 @@ Alternativas descartadas (para el README): todo el FAQ en el system prompt (no e
 - El README cuenta con honestidad cómo se usó la IA: Claude Code escribió el código; el usuario tomó las decisiones de diseño y revisó.
 
 ## Estado actual
-Ver `PLAN.md`. OpenSpec inicializado y estructura de changes decidida (7 changes). Paso 0 hecho salvo la API key (se saca antes del Paso 5; los pasos 1 a 4 no usan el LLM). `openspec/config.yaml` cargado. Pendiente: arrancar el Paso 1 (setup), empezando por preguntar la estructura de carpetas, el tipo de proyecto con uv y la versión de Python. Después, el primer change: `add-client-accounts`.
+Ver `PLAN.md`. Pasos 0 a 5 y 7 hechos: lo obligatorio de la consigna (FAQ, saldos y movimientos) funciona en la terminal y está probado con la API real, y la derivación a una persona (`add-human-escalation`) está cerrada, falta archivarla. El README tiene un primer borrador que se actualiza al final. Pendiente: archivar `add-human-escalation`; después, los extras del cambio de alcance en orden, con corte a las 22:00 del 9/12 (lo que no esté cerrado pasa a "con más tiempo"); y los pasos 9 a 11 (casos borde, README y entrega el jueves 10/12 a la mañana).

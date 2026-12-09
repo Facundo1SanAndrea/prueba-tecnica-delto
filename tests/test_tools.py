@@ -15,6 +15,7 @@ from nimbo.tools import (
     CATEGORY_ERROR,
     CURRENCY_ERROR,
     ESCALATE_TO_HUMAN,
+    ESCALATE_TO_HUMAN_TOOL,
     GET_BALANCE,
     GET_MOVEMENTS,
     LIMIT_ERROR,
@@ -351,6 +352,34 @@ def test_no_results_text_tells_the_llm_what_to_do():
     assert "no tenés esa información" in NO_FAQ_RESULTS
     assert "0800-555-6462" in NO_FAQ_RESULTS
     assert "persona del equipo de atención" in NO_FAQ_RESULTS
+
+
+def test_escalate_description_says_to_call_it_right_away_without_asking_for_more_data():
+    # Observed with the real API: for Martín's complaint the model asked for the
+    # concept, date, amount and account before deriving.
+    description = ESCALATE_TO_HUMAN_TOOL["description"]
+    assert (
+        "Si el cliente pide un reclamo o una persona, llamala enseguida con lo que ya contó "
+        "como motivo; no pidas más datos."
+    ) in description
+
+
+def test_escalate_description_says_the_ticket_takes_the_session_client_and_never_needs_login():
+    # Observed with the real API: logged in as Martín, the model asked for /login
+    # "so the ticket is in your name". The client comes from the session.
+    description = ESCALATE_TO_HUMAN_TOOL["description"]
+    assert (
+        "El ticket queda asociado automáticamente al cliente identificado en esta "
+        "conversación, si lo hay; nunca pidas /login para derivar."
+    ) in description
+
+
+def test_no_results_text_offers_derivation_for_any_question_with_the_0800_as_alternative():
+    # add-human-escalation: derivation is offered for any unanswered question,
+    # not only for complaints, and the 0800 stays as the other way out.
+    assert "ofrecele derivar su consulta a una persona del equipo de atención" in NO_FAQ_RESULTS
+    assert "o llamar al 0800-555-6462 (lunes a viernes de 9 a 18 h)" in NO_FAQ_RESULTS
+    assert "si es un reclamo" not in NO_FAQ_RESULTS
 
 
 def test_search_faq_with_the_real_faq_finds_loss_or_theft():

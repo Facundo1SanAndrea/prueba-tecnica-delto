@@ -93,8 +93,10 @@ ESCALATE_TO_HUMAN_TOOL: ToolParam = {
     "description": (
         "Deriva la consulta a una persona del equipo de atención de Banco Nimbo: crea un "
         "ticket y devuelve su número de gestión. Usala solo si el cliente lo pidió o aceptó "
-        "que lo derives. No recibe datos del cliente: el ticket queda a nombre del cliente "
-        "identificado en esta conversación, si lo hay."
+        "que lo derives. Si el cliente pide un reclamo o una persona, llamala enseguida con lo "
+        "que ya contó como motivo; no pidas más datos. El ticket queda asociado "
+        "automáticamente al cliente identificado en esta conversación, si lo hay; nunca "
+        "pidas /login para derivar."
     ),
     "input_schema": {
         "type": "object",
@@ -119,9 +121,9 @@ ESCALATE_TO_HUMAN_TOOL: ToolParam = {
 NO_FAQ_RESULTS = (
     "No se encontró información en el FAQ para esa búsqueda. Si todavía no lo hiciste, "
     "probá una vez más con otras palabras, las que usaría el banco. Si tampoco hay "
-    "resultados, decile al cliente que no tenés esa información y ofrecele llamar al "
-    "0800-555-6462 (lunes a viernes de 9 a 18 h) o, si es un reclamo, pedir hablar con "
-    "una persona del equipo de atención."
+    "resultados, decile al cliente que no tenés esa información y ofrecele derivar su "
+    "consulta a una persona del equipo de atención o llamar al 0800-555-6462 (lunes a "
+    "viernes de 9 a 18 h)."
 )
 # Neutral on purpose: it also covers a currency the client has no movements in
 # (the data layer cannot tell "no movements" from "no account in that currency").

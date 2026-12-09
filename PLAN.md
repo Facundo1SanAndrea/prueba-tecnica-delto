@@ -6,7 +6,7 @@ Regla: un commit al terminar cada paso. Las decisiones marcadas con ❓ se pregu
 
 ## Cambio de alcance (miércoles 9/12, después del Paso 5)
 Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una (artefactos cortos, 2 o 3 grupos, mutación solo para reglas de seguridad):
-1. [ ] `add-human-escalation`: derivación a una persona con número de gestión (tickets en SQLite)
+1. [x] `add-human-escalation`: derivación a una persona con número de gestión (tickets en SQLite)
 2. [ ] "No reconozco este movimiento": reclamo prioritario con los datos del movimiento
 3. [ ] Resumen de la conversación (enmascarada) para el humano, adjunto al ticket
 4. [ ] Medición de conversaciones (métricas en SQLite)
@@ -122,9 +122,9 @@ Las franjas reales se registran en `DECISIONES.md`, sección 5 (Tiempo dedicado)
 - [ ] Guardar y recuperar mensajes por conversación (reemplaza la lista en memoria)
 - ❓ Esquema de tablas y cuántos mensajes previos se mandan al modelo
 
-## [ ] Paso 7 · Derivación simulada (~30 min)
-- [ ] `escalate_to_human` genera un número de gestión, lo guarda en SQLite y responde con el horario
-- ❓ Formato del número y cuándo se dispara
+## [x] Paso 7 · Derivación simulada (~30 min) → change `add-human-escalation` (feature 1 del cambio de alcance)
+- [x] `escalate_to_human` genera un número de gestión y lo guarda en SQLite; la confirmación con el número la muestra el sistema, sin horarios (no repite datos del FAQ)
+- [x] ~~❓ Formato del número y cuándo se dispara~~ → `NIM-` y 6 caracteres alternando letra y dígito; se dispara solo si el cliente lo pide o acepta (ver `DECISIONES.md` 1.26)
 
 ## [ ] Paso 8 · Canal Telegram (~1 h) → **pasa a "con más tiempo"** (cambio de alcance del 9/12)
 - [ ] Bot con `/start` y `/login` usando el mismo núcleo

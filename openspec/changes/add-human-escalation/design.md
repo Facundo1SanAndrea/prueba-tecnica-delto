@@ -43,6 +43,7 @@ tickets(id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, created_at TEXT NOT
 
 ### 4. La tool `escalate_to_human`
 - Parámetros: `reason` (string, obligatorio) y `category` (enum `reclamo`, `sin_informacion`, `pedido_de_persona`, obligatorio). La descripción pide usarla solo si el cliente lo pidió o lo aceptó.
+- Ajuste después de las pruebas manuales (el modelo pidió concepto, fecha, monto y cuenta antes de derivar, y pidió /login a un cliente ya identificado): la descripción agrega "Si el cliente pide un reclamo o una persona, llamala enseguida con lo que ya contó como motivo; no pidas más datos." y "El ticket queda asociado automáticamente al cliente identificado en esta conversación, si lo hay; nunca pidas /login para derivar." (reemplaza la frase anterior sobre el cliente identificado).
 - Validación: categoría fuera del enum o motivo que no es texto con contenido dan `is_error`, con las categorías válidas en el mensaje, y no se guarda nada.
 - `reason` pasa por `mask_sensitive` dentro de `create_ticket`, antes de guardarse: así lo heredan las features siguientes sin acordarse. La prioridad de esta tool es la constante `normal`; cualquier `priority` o `client_id` del input se ignora.
 - Resultado: `{"ticket_number": "NIM-K7Q4M2", "already_created": false}`.
@@ -68,8 +69,9 @@ tickets(id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, created_at TEXT NOT
 - En "Información", la regla "Si no tenés la información…" pasa a: "Si no tenés la información, decilo y ofrecé derivar la consulta a una persona del equipo de atención o llamar al 0800-555-6462 (lunes a viernes de 9 a 18 h)."
 - Sección nueva "Derivación":
   - "Usá escalate_to_human solo si el cliente lo pidió o aceptó tu ofrecimiento: un reclamo, un pedido de hablar con una persona o una consulta que no pudiste responder."
-  - "No derives por pérdida o robo de tarjeta: lo urgente es bloquearla desde la app y llamar al 0800."
+  - "No ofrezcas derivar por pérdida o robo de tarjeta: lo urgente es bloquearla desde la app y llamar al 0800. Si el cliente igual pide hablar con una persona, derivá." (ajuste del usuario: no ofrecerla, pero tampoco negarla si la pide)
   - "Nunca inventes un número de gestión: el único válido es el que devuelve la herramienta, y el sistema ya se lo muestra al cliente."
+  - "No prometas que alguien va a contactar al cliente ni plazos: decile que con el número de gestión puede seguir su consulta con el equipo de atención." (agregada después de las pruebas manuales: el modelo dijo "Te van a contactar", incluso a un cliente no identificado, al que el banco no tiene cómo contactar; `atencion.md` no promete contacto)
 
 ### 8. Ruta de la base
 - `config.db_path()`, como `data_dir()`: lee `NIMBO_DB_PATH` en cada llamada, por defecto `nimbo.db`, relativa a la raíz del repo. `.env.example` la documenta.
