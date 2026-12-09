@@ -63,6 +63,18 @@ class Client:
     movements: tuple[Movement, ...]
 
 
+@dataclass(frozen=True)
+class CurrencySummary:
+    """Totals of one month in one currency. Exact sums: nothing is rounded here."""
+
+    currency: str  # code in uppercase
+    income: Decimal  # sum of the positive amounts
+    expenses: Decimal  # sum of the negative amounts, as a positive number
+    net: Decimal  # income - expenses, with sign
+    movements: int
+    largest_expense: Movement | None  # None if there were no expenses
+
+
 def load_clients(path: Path | None = None) -> list[Client]:
     """Load every client from clientes.json, by default from the configured data folder."""
     if path is None:
@@ -125,6 +137,44 @@ def find_movement(client: Client, wanted_id: str) -> Movement | None:
     client, or an invented one, is not found.
     """
     return next((m for m in client.movements if m.id == wanted_id), None)
+
+
+def monthly_summary(client: Client, year: int, month: int) -> list[CurrencySummary]:
+    """Summarize the client's movements of one month, one entry per currency.
+
+    Currencies are compared in uppercase (like get_movements) and never mixed;
+    they come in alphabetical order of their code. A month without movements
+    gives an empty list. Amounts are summed exactly: rounding happens only
+    once, when format_amount shows them.
+    """
+    by_currency: dict[str, list[Movement]] = {}
+    for movement in client.movements:
+        if (movement.date.year, movement.date.month) == (year, month):
+            by_currency.setdefault(movement.currency.upper(), []).append(movement)
+    return [_summarize(code, movements) for code, movements in sorted(by_currency.items())]
+
+
+def available_months(client: Client) -> list[tuple[int, int]]:
+    """Months with at least one movement, as (year, month), most recent first."""
+    return sorted({(m.date.year, m.date.month) for m in client.movements}, reverse=True)
+
+
+def _summarize(currency: str, movements: list[Movement]) -> CurrencySummary:
+    """Totals of the movements of one currency (already filtered by month)."""
+    spent = [m for m in movements if m.amount < 0]
+    income = sum((m.amount for m in movements if m.amount > 0), Decimal(0))
+    expenses = -sum((m.amount for m in spent), Decimal(0))
+    # The most negative amount; on a tie, the most recent date. min() keeps the
+    # first of the remaining ties, so with the same date the file order decides.
+    largest = min(spent, key=lambda m: (m.amount, -m.date.toordinal()), default=None)
+    return CurrencySummary(
+        currency=currency,
+        income=income,
+        expenses=expenses,
+        net=income - expenses,
+        movements=len(movements),
+        largest_expense=largest,
+    )
 
 
 def format_amount(amount: Decimal, currency: str) -> str:
