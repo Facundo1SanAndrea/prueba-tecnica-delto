@@ -21,7 +21,7 @@
   - Ajustes (decisión 7 del diseño): un segundo `escalate_to_human` suma su motivo, enmascarado, al ticket de la conversación (`"reason_added": true`, sin confirmación nueva); el resultado del reporte trae `REPORT_NOTE` para no derivar aparte. Tests y comprobación por mutación; `uv run pytest` en verde.
   - Segunda tanda (9/12, API real), confirma los arreglos: "además quiero hablar con una persona por esa compra" no abrió ticket; Netflix abrió un reclamo con prioridad normal (`NIM-R6B9X8`); "otra cosa" sumó su motivo al mismo ticket, sin confirmación nueva.
 - [x] 3.3 Cierre: `uv run ruff format --check .`, `uv run ruff check .`, `uv run pytest` sin credenciales y `openspec validate add-unrecognized-movement --strict` en verde; `DECISIONES.md` (solo agregando: decisiones del explore, el supuesto del consejo de la tarjeta para el README y los límites, incluido el del identificador que depende de la posición en `clientes.json`: si el archivo cambia de orden o se inserta un movimiento en el medio, los ids se corren y un ticket viejo podría apuntar a otro movimiento; un banco real tendría un id de origen, la opción D descartada); `PLAN.md` (feature 2 del cambio de alcance); `CLAUDE.md` (tabla de changes y estado actual)
-- [ ] 3.4 Revisión del usuario y commit
+- [x] 3.4 Revisión del usuario y commit
 
 ## Workflow follow-up
 
