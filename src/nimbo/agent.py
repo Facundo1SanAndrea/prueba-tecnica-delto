@@ -9,8 +9,10 @@ message; the technical detail goes to the log.
 """
 
 import logging
+import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 import anthropic
 from anthropic.types import Message, MessageParam, ToolResultBlockParam
@@ -98,8 +100,7 @@ def handle_message(assistant: Assistant, session: Session, text: str) -> Reply:
         warnings = tuple(WARNINGS[kind] for kind in WARNING_ORDER if kind in filtered.found)
         answer = run_turn(assistant, session, filtered.text)
     except Exception as error:
-        # Only the type: the message or a traceback could quote the client's text.
-        logger.error("Unexpected error handling a message: %s", type(error).__name__)
+        _log_unexpected_error(error)
         return Reply(warnings=warnings, text=ERROR_MESSAGE)
     return Reply(warnings=warnings, text=answer)
 
@@ -171,6 +172,18 @@ def _text_of(response: Message) -> str:
     """Join the text blocks; the response may start with thinking blocks."""
     texts = (block.text.strip() for block in response.content if block.type == "text")
     return "\n\n".join(text for text in texts if text)
+
+
+def _log_unexpected_error(error: Exception) -> None:
+    """Log the type of the error and the file and line where it was raised.
+
+    Never the message nor the traceback: either could quote the client's text.
+    The innermost frame is where the error was raised; only the file name is
+    kept (not the full path, which says nothing useful and shows the user folder).
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "unknown"
+    logger.error("Unexpected error handling a message: %s at %s", type(error).__name__, where)
 
 
 # The logs never include the client's text, a tool result or str(error): the

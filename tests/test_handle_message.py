@@ -1,5 +1,6 @@
 """Tests for handle_message: command, then filter, then LLM. Fake LLM: no API, no key."""
 
+import inspect
 import json
 import logging
 
@@ -286,23 +287,43 @@ def test_an_unexpected_error_from_the_llm_gives_the_fixed_message(clients, caplo
 class _BrokenRetriever:
     """A retriever with a bug: what an error outside the API looks like."""
 
+    raised_at: int | None = None
+
     def search(self, query, limit=3):
+        self.raised_at = inspect.currentframe().f_lineno + 1
         raise KeyError(f"no index for {query!r}")
 
 
 def test_an_error_inside_a_tool_gives_the_fixed_message(clients, caplog):
     llm = FakeLLM([tool_use_response(("search_faq", {"query": CLIENT_TEXT}))])
+    retriever = _BrokenRetriever()
     session = Session()
 
     with caplog.at_level(logging.WARNING, logger="nimbo"):
-        reply = handle_message(
-            _assistant(llm, clients, retriever=_BrokenRetriever()), session, CLIENT_TEXT
-        )
+        reply = handle_message(_assistant(llm, clients, retriever=retriever), session, CLIENT_TEXT)
 
     assert reply == Reply(warnings=(), text=ERROR_MESSAGE)
     assert session.history == []
     assert "KeyError" in caplog.text
     assert "Calle Falsa" not in caplog.text
+
+
+def test_the_log_says_where_the_unexpected_error_was_raised(clients, caplog):
+    llm = FakeLLM([tool_use_response(("search_faq", {"query": CLIENT_TEXT}))])
+    retriever = _BrokenRetriever()
+
+    with caplog.at_level(logging.WARNING, logger="nimbo"):
+        handle_message(_assistant(llm, clients, retriever=retriever), Session(), CLIENT_TEXT)
+
+    # The line of the raise inside the broken retriever, not where it was caught.
+    (record,) = caplog.records
+    assert record.getMessage() == (
+        f"Unexpected error handling a message: KeyError at "
+        f"test_handle_message.py:{retriever.raised_at}"
+    )
+    # Only the file name, never the full path (it would show the user folder).
+    assert "tests" not in record.getMessage()
+    assert record.exc_info is None
 
 
 def test_the_conversation_goes_on_after_an_unexpected_error(clients):
