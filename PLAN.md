@@ -9,8 +9,8 @@ Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una
 1. [x] `add-human-escalation`: derivación a una persona con número de gestión (tickets en SQLite)
 2. [x] `add-unrecognized-movement`: "no reconozco este movimiento", reclamo prioritario con los datos del movimiento
 3. [x] `add-conversation-summary`: conversación enmascarada para el humano, adjunta al ticket (transcripción en código, no resumen del LLM)
-4. [ ] Medición de conversaciones (métricas en SQLite)
-5. [ ] Alerta de posible estafa (qué la dispara se decide en su explore)
+4. [x] `add-conversation-metrics`: medición de conversaciones (métricas en SQLite, sin texto) y `uv run nimbo-stats`
+5. [ ] Alerta de posible estafa: no se hizo, ver `DECISIONES.md` 1.30
 6. [ ] Resumen del mes
 
 - **Sin corte:** se sacó el corte de las 22:00 del 9/12; se hacen las cinco features y se entrega cuando estén todas terminadas (ver `DECISIONES.md` 1.11).

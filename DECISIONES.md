@@ -289,6 +289,46 @@ Tercera feature del cambio de alcance (1.11): la persona que atiende el ticket v
 - **Límite: el tope de 10 turnos.** En una conversación larga se pierde el principio, y con el reemplazo de `add_reason` también en el ticket que se había creado antes; la marca de recorte lo avisa. No hay tope por mensaje: un mensaje muy largo entra entero.
 - **Límite del prompt (observado en las pruebas manuales):** en un reporte, el modelo dijo "como es un gasto hecho con tu tarjeta", afirmando el medio de pago en vez del condicional de la regla ("si se hizo con su tarjeta"). El consejo sigue siendo seguro (bloquear desde la app y llamar al 0800), así que no se corrige. Muestra por qué lo importante está en código: las reglas del prompt se cumplen casi siempre, no siempre; los datos del ticket, el cliente, la prioridad y el enmascarado no dependen del modelo.
 
+### 1.29 Medición de conversaciones (change `add-conversation-metrics`)
+Cuarta feature del cambio de alcance (1.11): la consigna pide "saber por qué escriben los clientes y si el asistente los pudo ayudar". Decidido antes del explore (9/12), sin reabrir: se guarda en el mismo SQLite (otras tablas), nunca texto del cliente ni del asistente ni datos sin enmascarar, y se cuenta por turno. El detalle, con alternativas, está en el `design.md` del change.
+
+**Las 11 decisiones del explore** (del autor):
+1. **Cómo llega el dato de la tool: etiqueta fija en `ToolOutcome`** (`label` y `topic`), que cada tool fija junto a la lógica que la produce; `run_turn` la anota en la sesión. Descartadas: que `run_turn` devuelva los eventos (los `return` tempranos de un error pierden lo hecho) y anotar solo el nombre y si fue error (se pierden la sección y la categoría).
+2. **Dos tablas: `turns` (una fila por turno) y `turn_events`** (tool con su etiqueta, sección del FAQ, categoría del ticket, tipo de dato sensible). Se cuenta con un `GROUP BY`. Descartadas: columnas JSON (un lugar cómodo para que se cuele texto) y una columna por tool.
+3. **Sección del FAQ: la primera que devolvió el retriever.** Las tres inflarían los conteos con secciones que el modelo descartó.
+4. **Solo el día, nunca la hora:** con la hora exacta, un turno se podría cruzar con un ticket (que tiene el cliente y la hora).
+5. **Resultado del turno, el primero que aplique:** `error` (el cliente recibió el mensaje de error), `derivado` (se creó o se reutilizó un ticket), `con_datos`, `sin_informacion`, `sin_tools` (se muestra como "respuesta sin consulta"). `derivado` se muestra aparte del éxito: el asistente no lo resolvió, pero el caso llegó a una persona.
+6. **Una línea con las conversaciones que tuvieron al menos una derivación**, además del conteo por turno.
+7. **Pregunta de satisfacción al cliente: "con más tiempo".**
+8. **Id de conversación al azar (`secrets.token_hex(8)`), nuevo en cada `/login` exitoso y cada `/logout`.** Nunca un hash del cliente, que sería un seudónimo reidentificable. Coincide con el corte del historial (1.28).
+9. **Comandos: una fila con un valor cerrado** (`login_ok`, `login_fallido`, `logout`, `desconocido`), nunca su argumento, fuera de los porcentajes. Va a la conversación en la que se escribió (el id del principio del turno).
+10. **`uv run nimbo-stats`: solo totales y porcentajes, en solo lectura** (`mode=ro`): no crea la base si no existe ni la modifica.
+11. **Si falla la escritura de la métrica, la respuesta sale igual:** se atrapa solo `sqlite3.Error` y se loguea solo su tipo. Otra excepción es un bug y los tests la tienen que ver.
+
+**Precisiones de la revisión y de la implementación:**
+- **Regla de "todas las tools fallaron"** (del autor, en la revisión de los artefactos): si el turno usó tools y todas terminaron en error, el resultado es `error`, no `sin_tools` (que diría que respondió sin consultar). Si hubo un error y después una tool bien, gana esa: el orden ya lo resuelve.
+- **Día inyectable:** `Assistant.today`, con `datetime.date.today` por defecto; no hay `date.today()` suelto, así los tests comparan filas exactas.
+- **Transacción única en `record_turn`** (`with connection:`): si la fila del turno entra y sus eventos fallan, no queda un turno a medias.
+- **Nombre de tool normalizado:** el nombre de una llamada lo escribe el modelo; se guarda solo si la tool existe y, si no, como `desconocida`.
+- **`handle_command` devuelve el texto y qué pasó (`CommandReply`)**, en vez de deducirlo comparando el texto de la respuesta (frágil: `LOGIN_OK` lleva el nombre). Los tests de los comandos se ajustaron sin aflojar ninguna aserción: ahora fijan también el valor.
+- **`tickets.connect` crea también las tablas de métricas**, para que toda conexión, también la de los tests, las tenga y el `except sqlite3.Error` no esconda que no se mide nada.
+
+**Límites (para el README):**
+- **"Pudo ayudar" es una aproximación con señales del código**, no lo que sintió el cliente. Dos ejemplos de las pruebas manuales con la API real:
+  - "¿Cómo pido un préstamo?" devolvió una sección que no trata el tema (`atencion.md > Atención al cliente`); el modelo respondió "no encuentro información" y el turno quedó `con_datos`. Detectarlo exigiría leer el texto de la respuesta, que no se guarda.
+  - Los movimientos de Ana, que no tiene ninguno, cuentan como `con_datos`: `get_movements` devuelve `ok` con la lista vacía (es una respuesta con datos, pero no "ayuda" en el sentido de la consigna).
+- **"Conversaciones" no son personas:** el id cambia en `/login` y `/logout`, así que quien consulta, se identifica y sigue cuenta como dos. Es a propósito, por privacidad.
+- **"Derivación" cuenta también los reportes** de movimientos no reconocidos (los dos crean un ticket).
+- **La sección del FAQ es la primera devuelta** y no se sabe si el modelo la usó.
+- **Una repregunta respondida desde el historial no registra sección:** por el historial D2, el modelo puede responder sin volver a buscar.
+- Con más tiempo: la pregunta de satisfacción y filtros por fecha en `nimbo-stats`.
+
+**Comprobación por mutación de "nunca se guarda texto":** las cinco mutaciones murieron. Fueron el nombre de tool sin normalizar, la `query` del FAQ como etiqueta, el `reason` de la derivación como etiqueta y el argumento del `/login` como valor del comando. La quinta, texto del mensaje o de la respuesta en la fila, se corrió en sus dos variantes. El test del canario (una marca en el mensaje, la `query`, el `reason`, una categoría y una tool inventadas, el teléfono de un `/login` fallido y las respuestas) mata las cinco. Antes de buscar, comprueba que los turnos se guardaron, para que no pase con las tablas vacías.
+
+### 1.30 La alerta de posible estafa sale del alcance
+Decisión del autor (9/12): la feature 5 del cambio de alcance (1.11), la alerta de posible estafa, no se hace y pasa a "con más tiempo". Se hace la feature 6 (resumen del mes) y después el cierre (pasos 9 a 11).
+- **Por qué:** priorizar tener todo cerrado, probado y defendible. La alerta depende sobre todo del prompt (reconocer en la conversación las señales de una estafa) y es la más difícil de testear sin la API: los tests con el `FakeLLM` solo podrían comprobar lo que hace el código una vez disparada, no si el modelo la dispara cuando corresponde.
+
 ---
 
 ## 2. Supuestos tomados
