@@ -329,6 +329,39 @@ Cuarta feature del cambio de alcance (1.11): la consigna pide "saber por qué es
 Decisión del autor (9/12): la feature 5 del cambio de alcance (1.11), la alerta de posible estafa, no se hace y pasa a "con más tiempo". Se hace la feature 6 (resumen del mes) y después el cierre (pasos 9 a 11).
 - **Por qué:** priorizar tener todo cerrado, probado y defendible. La alerta depende sobre todo del prompt (reconocer en la conversación las señales de una estafa) y es la más difícil de testear sin la API: los tests con el `FakeLLM` solo podrían comprobar lo que hace el código una vez disparada, no si el modelo la dispara cuando corresponde.
 
+### 1.31 Resumen del mes (change `add-monthly-summary`)
+Sexta y última feature del cambio de alcance (1.11; la quinta salió, ver 1.30). Decidido antes del explore (9/12), sin reabrir: los totales los calcula el código con `Decimal`, nunca el modelo; solo con cliente identificado; es una tool más. El detalle, con alternativas, está en el `design.md` del change.
+
+**Las 10 decisiones del explore** (del autor):
+1. **Cómo se indica el mes: `month` acepta `actual`, `anterior` o `AAAA-MM`, y los relativos los resuelve el código** con `Assistant.today`. El modelo solo traduce "este mes" y "el mes pasado"; nunca hace cuentas con fechas. La tool devuelve siempre el nombre del mes y los meses disponibles. Descartadas: `AAAA-MM` obligatorio con la fecha en el prompt (el modelo hace la cuenta y puede errar en el borde de enero; el prompt deja de ser constante) y `month` opcional con el último mes con movimientos ("este mes" daría noviembre sin aviso).
+2. **Qué se calcula, por moneda y sin mezclarlas:** ingresos, egresos, diferencia, cantidad de movimientos y mayor gasto. Sin categorías (las descripciones son texto libre: cualquier agrupación sería inventada) ni totales entre monedas (no hay cotización).
+3. **Egresos en valor absoluto** ("gastaste $45.200,00"), y la diferencia con su signo.
+4. **"Diferencia del mes", nunca "saldo"**, con una regla en el prompt: Martín tiene diferencia +$818.000,00 y saldo -$18.500,00, así que "tu saldo del mes es $818.000" sería falso.
+5. **Mayor gasto:** el monto más negativo; en un empate, el más reciente; si también coincide la fecha, el que aparece primero en el archivo; ninguno si en esa moneda no hubo gastos.
+6. **Redondeo único:** se suman los `Decimal` exactos y se redondea una sola vez, al mostrar con `format_amount`. Redondear cada movimiento antes de sumar puede correr un centavo (dos gastos de 0,005 darían $0,02 en vez de $0,01).
+7. **Mes o cliente sin movimientos: etiqueta `sin_resultados`, con los meses disponibles.** `get_movements` queda como está (la lista vacía da `ok`): alinearlo toca una feature archivada, y resolver el límite b de la 1.29 queda para "con más tiempo".
+8. **Un mes futuro o muy viejo no es un error:** da vacío, con los meses disponibles.
+9. **El cálculo es una función pura en `clients.py`** (`monthly_summary` y `available_months`); la tool solo valida, resuelve el mes y formatea. Descartado: calcular en `tools.py`, que mezcla el dinero con el JSON y es más difícil de testear.
+10. **Nombre de la tool: `get_monthly_summary`**, en línea con `get_balance` y `get_movements`.
+
+**Precisiones de la revisión y de la implementación:**
+- **`available_months` trae cada mes con su código y su nombre** (`{"code": "2026-11", "name": "noviembre de 2026"}`), igual que el mes resumido, para que el modelo no traduzca números a meses.
+- **Tabla fija de nombres de mes en español**, no el locale del sistema (en Windows puede estar en otro idioma).
+- **`run_tool` recibe `today` con valor por defecto (`datetime.date.today`)**, como `Assistant.today`, para no cambiar las llamadas a `run_tool` de los tests. La contra es que, si `run_turn` se olvidara de pasar `assistant.today`, se usaría la fecha real sin aviso. Lo cubre un test de punta a punta por `handle_message` con un día lejano (15/03/2031: `anterior` tiene que dar febrero de 2031, vacío, con los meses de Lucía). Con un día lejano el olvido se detecta siempre, también cuando la fecha real coincida con la del test. Comprobado a mano: sin `today=assistant.today`, ese test es el único que falla.
+- **Validación del mes como `_parse_limit`:** texto; los relativos sin distinguir mayúsculas; o exactamente `AAAA-MM` con `[0-9]` (no `\d`, que acepta dígitos como "２") y mes del 01 al 12, con `fullmatch` (no pasa un salto de línea al final). El `pattern` del esquema es solo una pista.
+- **`TOOL_NAMES` es igual al conjunto de tools ofrecidas con cliente**, fijado por un test: una tool nueva que no se agregue ahí lo hace fallar (si no, las métricas la registrarían como `desconocida`). `classify_turn` no mira nombres, solo etiquetas, así que la tool quedó bien clasificada con solo fijar `ok` y `sin_resultados`.
+- **Una moneda solo con ingresos muestra "USD 0,00" de egresos, no "-USD 0,00":** la suma vacía negada es `Decimal("-0")`, y `format_amount` decide el signo después de redondear. Hay un test que lo fija.
+- **El monto del mayor gasto va en valor absoluto**, como los egresos (en `get_movements` un gasto se muestra negativo).
+
+**Límites (para el README), observados en las pruebas manuales con la API real:**
+- **(a) Oferta vacía con Ana:** no tiene meses disponibles, y el modelo igual ofreció "revisar el resumen de este mes o de otro mes". Es un límite del prompt: la regla dice ofrecer los meses disponibles, y no los hay.
+- **(b) "¿Cuánto gasté en total en pesos?" se respondió sin llamar a la tool**, con el contexto de la conversación (el resumen ya estaba en el historial). La respuesta fue correcta (solo los egresos en ARS, sin sumar ni convertir dólares), pero el turno cuenta como "respuesta sin consulta".
+- **(c) Los datos de prueba son todos de noviembre de 2026:** "el mes pasado" da noviembre solo durante diciembre de 2026, y "este mes" da vacío a propósito. Quien lo pruebe después tiene que pedir "noviembre" o "2026-11".
+- **(d) Inconsistencia con `get_movements`:** un mes o un cliente vacío da `sin_informacion` en el resumen, pero `get_movements` vacío da `con_datos` (límite b de la 1.29, decisión 7).
+- Fuera de alcance, a propósito: "hace dos meses" (en la prueba manual el modelo usó `2026-10` por su cuenta y dio vacío), categorías, totales entre monedas y comparaciones entre meses.
+
+**Comprobación por mutación del cálculo con dinero: 17 de 17 muertas.** Once de las tres familias pedidas: signo (ingresos y egresos invertidos, egresos sin valor absoluto, diferencia como suma, mayor gasto como el mayor positivo), moneda (todas juntas, comparación que distingue mayúsculas) y redondeo (redondear cada movimiento antes de sumar, `ROUND_DOWN` por movimiento y al formatear, `float` de ida y vuelta con `str` y `Decimal(float)`). Las otras seis, extras: los dos desempates, el último del archivo como ganador, las monedas sin orden alfabético, el mes sin mirar el año y los meses al revés. El `ROUND_DOWN` se escribió como el texto `"ROUND_DOWN"` para que la mutación no muriera por un `NameError`. El test de 0,10 + 0,20 es el que agarra el `float` con `str`.
+
 ---
 
 ## 2. Supuestos tomados

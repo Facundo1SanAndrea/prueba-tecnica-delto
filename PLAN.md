@@ -11,7 +11,7 @@ Ver `DECISIONES.md` 1.11. Features en este orden, un change de OpenSpec cada una
 3. [x] `add-conversation-summary`: conversación enmascarada para el humano, adjunta al ticket (transcripción en código, no resumen del LLM)
 4. [x] `add-conversation-metrics`: medición de conversaciones (métricas en SQLite, sin texto) y `uv run nimbo-stats`
 5. [ ] Alerta de posible estafa: no se hizo, ver `DECISIONES.md` 1.30
-6. [ ] Resumen del mes
+6. [x] `add-monthly-summary`: resumen del mes por moneda, calculado en código (`get_monthly_summary`)
 
 - **Sin corte:** se sacó el corte de las 22:00 del 9/12; se hacen las features 1 a 4 y la 6 (la alerta de posible estafa salió del alcance) y se entrega cuando estén todas terminadas (ver `DECISIONES.md` 1.11 y 1.30).
 - **Pasan a "con más tiempo":** Paso 6 (historial en SQLite) y Paso 8 (Telegram). El historial sigue en memoria.
