@@ -1,0 +1,219 @@
+"""Tools the LLM can call: their definitions and how each one runs.
+
+The client always comes from the session. No tool has a parameter that
+identifies a client, and the account tools are only offered (and only run)
+when the session has one, so the LLM cannot reach another client's data.
+Results are JSON with amounts and dates already formatted as text.
+"""
+
+import datetime
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from anthropic.types import ToolParam
+
+from nimbo.clients import (
+    DEFAULT_MOVEMENTS_LIMIT,
+    MAX_MOVEMENTS_LIMIT,
+    Account,
+    Client,
+    Movement,
+    format_amount,
+    get_movements,
+)
+from nimbo.faq import Retriever
+from nimbo.session import Session
+
+SEARCH_FAQ = "search_faq"
+GET_BALANCE = "get_balance"
+GET_MOVEMENTS = "get_movements"
+
+SEARCH_FAQ_TOOL: ToolParam = {
+    "name": SEARCH_FAQ,
+    "description": (
+        "Busca en las preguntas frecuentes de Banco Nimbo (atención al cliente, tarjetas, "
+        "transferencias y seguridad) y devuelve las secciones más relevantes. Usá las "
+        "palabras que usaría el banco (por ejemplo, 'pérdida o robo' en vez de 'me "
+        "afanaron'). Si no hay resultados, probá una vez más con otras palabras."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "Las palabras clave de la consulta."},
+        },
+        "required": ["query"],
+    },
+}
+
+GET_BALANCE_TOOL: ToolParam = {
+    "name": GET_BALANCE,
+    "description": (
+        "Devuelve el saldo de cada cuenta del cliente identificado en esta conversación. "
+        "No recibe parámetros: siempre consulta al cliente identificado."
+    ),
+    "input_schema": {"type": "object", "properties": {}},
+}
+
+GET_MOVEMENTS_TOOL: ToolParam = {
+    "name": GET_MOVEMENTS,
+    "description": (
+        "Devuelve los últimos movimientos del cliente identificado en esta conversación, "
+        f"del más reciente al más viejo. Por defecto, los últimos {DEFAULT_MOVEMENTS_LIMIT}."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": MAX_MOVEMENTS_LIMIT,
+                "description": (
+                    f"Cuántos movimientos devolver, de 1 a {MAX_MOVEMENTS_LIMIT}. "
+                    f"Por defecto, {DEFAULT_MOVEMENTS_LIMIT}."
+                ),
+            },
+            "currency": {
+                "type": "string",
+                "description": (
+                    "Código de moneda para filtrar, por ejemplo ARS o USD. "
+                    "Sin este parámetro, todas las monedas."
+                ),
+            },
+        },
+    },
+}
+
+NO_FAQ_RESULTS = (
+    "No se encontró información en el FAQ para esa búsqueda. Si todavía no lo hiciste, "
+    "probá una vez más con otras palabras, las que usaría el banco. Si tampoco hay "
+    "resultados, decile al cliente que no tenés esa información y ofrecele llamar al "
+    "0800-555-6462 (lunes a viernes de 9 a 18 h) o, si es un reclamo, pedir hablar con "
+    "una persona del equipo de atención."
+)
+# Neutral on purpose: it also covers a currency the client has no movements in
+# (the data layer cannot tell "no movements" from "no account in that currency").
+NO_MOVEMENTS_NOTE = "No hay movimientos para mostrar."
+LIMIT_ERROR = f"limit inválido: tiene que ser un número entero entre 1 y {MAX_MOVEMENTS_LIMIT}."
+CURRENCY_ERROR = "currency inválido: tiene que ser un código de moneda, por ejemplo ARS o USD."
+QUERY_ERROR = "query inválido: tiene que ser el texto a buscar."
+UNAVAILABLE_TOOL_ERROR = "La herramienta {name} no está disponible en esta conversación."
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    """What goes back to the LLM as the tool_result: its text and whether it is an error."""
+
+    content: str
+    is_error: bool = False
+
+
+def tool_definitions(session: Session) -> list[ToolParam]:
+    """Tools offered to the LLM: only search_faq until a client is identified."""
+    if session.client is None:
+        return [SEARCH_FAQ_TOOL]
+    return [SEARCH_FAQ_TOOL, GET_BALANCE_TOOL, GET_MOVEMENTS_TOOL]
+
+
+def run_tool(
+    name: str, tool_input: Mapping[str, Any], session: Session, retriever: Retriever
+) -> ToolOutcome:
+    """Run one tool call from the LLM and return its result.
+
+    A tool that this session does not offer (or that does not exist) is an
+    error and nothing runs: the offer is checked again here instead of
+    trusting the LLM to only call what it was given. Inputs the tool does not
+    define (for example a "client_id") are ignored.
+    """
+    if name not in {tool["name"] for tool in tool_definitions(session)}:
+        return ToolOutcome(UNAVAILABLE_TOOL_ERROR.format(name=name), is_error=True)
+    if name == SEARCH_FAQ:
+        return _search_faq(tool_input, retriever)
+    # Account tools are only offered with a client, so session.client is set here.
+    if name == GET_BALANCE:
+        return _get_balance(session.client)
+    return _get_movements(session.client, tool_input)
+
+
+def format_date(date: datetime.date) -> str:
+    """Format a date Argentine style: 2026-11-28 -> 28/11/2026."""
+    return date.strftime("%d/%m/%Y")
+
+
+def _search_faq(tool_input: Mapping[str, Any], retriever: Retriever) -> ToolOutcome:
+    query = tool_input.get("query")
+    if not isinstance(query, str):
+        return ToolOutcome(QUERY_ERROR, is_error=True)
+    sections = retriever.search(query)
+    if not sections:
+        return ToolOutcome(NO_FAQ_RESULTS)
+    # The score is for tests and debugging; the LLM gets only what it can use.
+    return _json(
+        {
+            "sections": [
+                {"source": section.source, "title": section.title, "text": section.text}
+                for section in sections
+            ]
+        }
+    )
+
+
+def _get_balance(client: Client) -> ToolOutcome:
+    # Built from each Account, never from the Client: no DNI, no phone.
+    return _json({"accounts": [_account_json(account) for account in client.accounts]})
+
+
+def _get_movements(client: Client, tool_input: Mapping[str, Any]) -> ToolOutcome:
+    limit = _parse_limit(tool_input.get("limit", DEFAULT_MOVEMENTS_LIMIT))
+    if limit is None:
+        return ToolOutcome(LIMIT_ERROR, is_error=True)
+    currency = tool_input.get("currency")
+    if currency is not None and not isinstance(currency, str):
+        return ToolOutcome(CURRENCY_ERROR, is_error=True)
+    try:
+        # The range (1 to MAX_MOVEMENTS_LIMIT) is checked by get_movements.
+        movements = get_movements(client, limit=limit, currency=currency)
+    except ValueError:
+        return ToolOutcome(LIMIT_ERROR, is_error=True)
+    if not movements:
+        return _json({"movements": [], "note": NO_MOVEMENTS_NOTE})
+    return _json({"movements": [_movement_json(movement) for movement in movements]})
+
+
+def _parse_limit(value: object) -> int | None:
+    """Return the limit as an int, or None if it is not a whole number.
+
+    Accepts an int or a text of ASCII digits only ("5" -> 5). bool is
+    rejected first because in Python True is an int worth 1. The range is
+    not checked here.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    # isascii() leaves out digits like "²" or "٣", which isdigit() alone accepts.
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
+    return None
+
+
+def _account_json(account: Account) -> dict[str, str]:
+    return {
+        "type": account.label,
+        "currency": account.currency,
+        "balance": format_amount(account.balance, account.currency),
+    }
+
+
+def _movement_json(movement: Movement) -> dict[str, str]:
+    return {
+        "date": format_date(movement.date),
+        "description": movement.description,
+        "amount": format_amount(movement.amount, movement.currency),
+    }
+
+
+def _json(data: dict[str, Any]) -> ToolOutcome:
+    # ensure_ascii=False keeps accents readable: "Débito", not "Débito".
+    return ToolOutcome(json.dumps(data, ensure_ascii=False))
