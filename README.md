@@ -1,200 +1,269 @@
 # Banco Nimbo: asistente conversacional
 
-Asistente de chat para los clientes de Banco Nimbo, un banco ficticio. Responde preguntas con la información del FAQ del banco (`data/faq/`) y, una vez que el cliente se identifica, consulta sus saldos y últimos movimientos (`data/clientes.json`).
+Asistente de chat por terminal para los clientes de Banco Nimbo, un banco ficticio. Responde con la información del FAQ (`data/faq/`). Con el cliente identificado, consulta saldos, movimientos y un resumen del mes (`data/clientes.json`). Deriva a una persona con un número de gestión y reporta movimientos que el cliente no reconoce. Además mide las conversaciones sin guardar texto.
 
-No hace operaciones: no bloquea tarjetas, no transfiere y no cambia claves; explica cómo hacerlo. No inventa: si algo no está en el FAQ, lo dice y ofrece el contacto del banco. Hoy corre en la terminal.
+No hace operaciones (no bloquea tarjetas ni transfiere) y no inventa: si algo no está en el FAQ, lo dice y ofrece derivar o el 0800.
 
-## Cómo correrlo
+## 1. Cómo probarlo
 
-Requisitos: [uv](https://docs.astral.sh/uv/) y Python 3.13. El repo fija la versión en `.python-version`.
+Requisitos: [uv](https://docs.astral.sh/uv/) y Python 3.13 (fijado en `.python-version`).
 
-1. Copiá `.env.example` a `.env` y completá `ANTHROPIC_API_KEY` con una API key de Anthropic. El `.env` no se commitea.
-2. Abrí el chat:
+```
+uv sync
+cp .env.example .env      # y completá ANTHROPIC_API_KEY
+uv run nimbo
+```
 
-   ```
-   uv run nimbo
-   ```
+- Si recibiste un `.env` por mail, copialo a la raíz del proyecto con ese nombre (`.env`).
+- Sin la clave, `uv run nimbo` termina al arrancar con código 1 y dice qué falta.
+- **Los tests no necesitan la clave** ni llaman a la API: `uv run pytest` (**813 pasan, 2 `xfail`**).
+- `uv run nimbo-stats` muestra las métricas de las conversaciones. Es de solo lectura: sin base, dice "Todavía no hay datos." y no crea nada.
+- Los tickets y las métricas quedan en `nimbo.db`, en la raíz del proyecto (se puede cambiar con `NIMBO_DB_PATH`).
 
-   Sin la key, el programa termina al arrancar y dice qué falta.
-3. Para ver saldos y movimientos, identificate con un teléfono de `clientes.json` (con el "+"):
+Para ver saldos y movimientos, identificate con un teléfono de `clientes.json`, con el "+":
 
-   | Comando | Cliente | Caso borde |
-   |---|---|---|
-   | `/login +5491155550001` | Lucía Ferreyra | Cuentas en pesos y en dólares |
-   | `/login +5493515550002` | Martín Sosa | Saldo negativo en cuenta corriente |
-   | `/login +5492615550003` | Ana Paz | Saldo $0,00 y ningún movimiento |
+| Comando | Cliente | Caso borde |
+|---|---|---|
+| `/login +5491155550001` | Lucía Ferreyra | Cuentas en pesos y en dólares |
+| `/login +5493515550002` | Martín Sosa | Saldo negativo en cuenta corriente |
+| `/login +5492615550003` | Ana Paz | Saldo $0,00 y ningún movimiento |
 
-   `/logout` cierra la sesión. Para salir, Ctrl+C.
-4. Tests (no llaman a la API ni necesitan la key):
+`/logout` cierra la sesión y Ctrl+C sale.
 
-   ```
-   uv run pytest
-   ```
+**Ejemplos, de las pruebas manuales.** Lo que va sin corchetes es texto fijo del sistema. Entre corchetes va lo que hizo el modelo, que con otra corrida puede decirlo con otras palabras.
 
-**Nota si el repo está en OneDrive:** la sincronización puede bloquear archivos de `.venv/` y hacer fallar uv con "Acceso denegado". En ese caso, después de un primer `uv sync`, corré los comandos con `uv run --no-sync nimbo` y `uv run --no-sync pytest`.
+```
+> /login +5491155550001
+Listo, Lucía Ferreyra. Ya podés consultar tus saldos y movimientos.
+> resumen de noviembre
+[ARS y USD por separado: diferencia del mes $74.800,00 en pesos y -USD 35,90 en dólares]
+> ¿y este mes?
+[En diciembre de 2026 no hay movimientos; ofrece el resumen de noviembre]
+```
+
+```
+> mi tarjeta es 4111 1111 1111 1111, mi clave es Nimbo2024 y el cvv es 123
+Atención: ocultamos el número de tarjeta que escribiste. Nunca compartas el número completo de tu tarjeta en una conversación.
+Atención: ocultamos la clave que escribiste. Banco Nimbo nunca te va a pedir tu clave de home banking; no la compartas con nadie.
+Atención: ocultamos el código que escribiste. Banco Nimbo nunca te va a pedir el código de seguridad de tu tarjeta ni el código del token o de un SMS.
+[El modelo recibe "mi tarjeta es [TARJETA OCULTA], mi clave es [CLAVE OCULTA] y el cvv es [CÓDIGO OCULTO]"]
+```
+
+```
+> /login +5491155550001
+> no reconozco la compra en el exterior
+[Busca el movimiento, lo reporta y le dice que, si se hizo con su tarjeta, la bloquee desde la app y llame al 0800]
+Tu número de gestión es NIM-…. Con ese número podés seguir tu consulta con el equipo de atención.
+```
+
+**Si el repo está en OneDrive:** la sincronización puede bloquear archivos de `.venv/` ("Acceso denegado"). Después de un `uv sync`, usá `uv run --no-sync nimbo` y `uv run --no-sync pytest`. Si `uv sync` falla al crear vínculos (error 396), usá `UV_LINK_MODE=copy uv sync`.
 
 ---
 
-## 1. Cómo funciona y por qué lo armé así
-
-Cada mensaje del cliente pasa por el mismo recorrido:
+## 2. Cómo funciona y por qué
 
 ```
 mensaje del cliente
-      |
-      v
-+-------------+   sí    +----------------------------------------+
-| ¿comando?   |-------->| /login, /logout o desconocido:         |
-| (empieza    |         | respuesta fija, sin LLM y sin filtro   |
-|  con "/")   |         +----------------------------------------+
-+-------------+
-      | no
-      v
-+----------------------------+
-| filtro de datos sensibles  |--> advertencia fija por cada tipo encontrado
-| (tarjeta, clave, código)   |    (tarjeta, clave, código)
-+----------------------------+
-      | texto enmascarado
-      v
-+----------------------------+      +----------------------------------+
-| LLM (Claude Haiku) con     |<---->| tools: search_faq siempre;       |
-| system prompt e historial  |      | get_balance y get_movements solo |
-| (hasta 5 rondas de tools)  |      | con un cliente identificado      |
-+----------------------------+      +----------------------------------+
-      |
-      v
-advertencias (si hubo) + respuesta
+   |
+   +-- empieza con "/" --> /login, /logout o desconocido: respuesta fija, sin filtro ni modelo
+   |
+   v
+filtro de datos sensibles (código) --> advertencia fija por cada tipo: tarjeta, clave, código
+   |  texto enmascarado
+   v
+Claude Haiku + prompt fijo + historial <--> tools (hasta 5 rondas)  --> nimbo.db: tickets
+   |
+   v
+advertencias + respuesta + confirmación fija de cada ticket nuevo
+   |
+   v
+métricas del turno --> nimbo.db (nunca texto)
 ```
 
-El núcleo (`handle_message` en `src/nimbo/agent.py`) no sabe de canales: la terminal (`channels/terminal.py`) solo pasa el texto y muestra la respuesta, así otro canal reusa el mismo recorrido.
+El núcleo (`handle_message`, en `src/nimbo/agent.py`) no sabe de canales: la terminal solo pasa el texto y muestra la respuesta. El loop de tool calling es propio, con el SDK de Anthropic y sin frameworks. Usa `claude-haiku-5-5` con esfuerzo `low`, hasta 5 rondas de tools por mensaje, `timeout` de 30 s y 2 reintentos. Si la API falla, el cliente ve un mensaje fijo, nunca el error.
 
-**Agente con el SDK de Anthropic directo.** El loop de tool calling es mío, sin frameworks: se lee entero y lo puedo defender línea por línea. Uso Claude Haiku (`claude-haiku-5-5`) con esfuerzo `low`: para un bot de atención alcanza, y es rápido y barato. Como máximo hace 5 rondas de tools por mensaje, para cortar un modelo que llama tools en círculo. Si la API falla o se pasa del límite, el cliente ve un mensaje fijo y amable, nunca el error técnico. Descarté LangChain y PydanticAI: más magia y más dependencias.
+**Las 6 tools.** Ninguna recibe un cliente: el cliente sale siempre de la sesión.
 
-**Identificación con `/login` y el `client_id` de la sesión.** `/login +54911…` simula cómo identifica WhatsApp, por el número de teléfono. La regla central de seguridad: el cliente sale de la sesión y **nunca** es un parámetro de una tool. Además, antes de `/login` el modelo ni siquiera tiene las tools de cuentas: lo que no tiene no lo puede llamar, y la protección no depende de que interprete bien un mensaje de error. Así, "mostrame el saldo de Martín Sosa" estando como Lucía no tiene forma de llegar a los datos de Martín. Descarté tener todas las tools siempre disponibles y que respondan "cliente no identificado": la seguridad quedaba en el texto de un error. `/login` y `/logout` vacían el historial, para que los datos de un cliente nunca queden en el contexto de otro.
+| Tool | Cuándo se ofrece | Qué hace |
+|---|---|---|
+| `search_faq(query)` | siempre | Busca en el FAQ y devuelve hasta 3 secciones |
+| `escalate_to_human(reason, category)` | siempre, también sin `/login` | Crea un ticket y devuelve el número de gestión |
+| `get_balance()` | con cliente identificado | Saldo de cada cuenta |
+| `get_movements(limit, currency)` | con cliente identificado | Últimos movimientos: 5 por defecto, de 1 a 20, filtro de moneda opcional |
+| `report_unrecognized_movement(movement_id, reason)` | con cliente identificado | Reclamo prioritario por un movimiento que el cliente no reconoce |
+| `get_monthly_summary(month)` | con cliente identificado | Resumen de un mes, por moneda |
 
-**FAQ con un `Retriever` intercambiable.** El modelo busca en el FAQ con la tool `search_faq`. Detrás hay una interfaz (`Retriever`, un `Protocol`) con una implementación por palabras clave: corta los `.md` por título, normaliza (minúsculas, sin tildes, recorte simple de sufijos) y puntúa por términos distintos, con el título valiendo el doble. Devuelve las 3 mejores secciones. Es el mismo diseño que usaría a escala: para crecer se reemplaza la implementación por embeddings o búsqueda híbrida sin tocar el agente, y un test de contrato verifica que la nueva cumpla lo mismo. Descarté poner todo el FAQ en el system prompt (no escala) y RAG con embeddings (Anthropic no tiene API de embeddings, así que era otro proveedor y otra key para el evaluador, o PyTorch, todo por 4 documentos). Los sinónimos se cubren con la normalización y con el modelo, que reformula la búsqueda con el vocabulario del banco.
+Antes de `/login`, el modelo ni siquiera tiene las tools de cuentas: lo que no tiene no lo puede llamar. Si igual pide una que no se le ofreció, recibe un error y no se ejecuta nada.
 
-**Filtro de datos sensibles en código, antes del LLM.** Si el cliente pega un número de tarjeta, una clave o un código, eso no debe llegar a la API, sin depender de que el modelo se porte bien. El filtro (`sensitive.py`) es una función pura con regex:
+**Filtro de datos sensibles, antes del modelo** (`sensitive.py`). Es una función pura con regex:
+- **tarjeta:** 13 a 19 dígitos con formato de tarjeta que pasen Luhn, así un CBU, un monto o un teléfono con "+" no se toman como tarjeta;
+- **clave:** "clave", "contraseña" o "password" con un conector;
+- **códigos:** CVV, token, SMS o PIN, con una palabra de contexto cerca.
 
-- tarjeta: 13 a 19 dígitos con el formato de una tarjeta que además pasen el algoritmo de Luhn (así un CBU, un monto o un teléfono con "+" no se toman como tarjeta);
-- clave: "clave", "contraseña" o "password" seguida de un conector ("es", ":", "=");
-- códigos (CVV, token, SMS, PIN): un número de 3 a 8 dígitos a 5 palabras o menos de una palabra de contexto.
+El dato se reemplaza por `[TARJETA OCULTA]`, `[CLAVE OCULTA]` o `[CÓDIGO OCULTO]`, y el cliente ve una advertencia fija por tipo. Lo que el filtro detecta nunca llega a la API, ni al historial, ni a un ticket. Lo que no detecta está en los límites.
 
-Enmascara (`[TARJETA OCULTA]`, `[CLAVE OCULTA]`, `[CÓDIGO OCULTO]`), el cliente ve una advertencia fija por tipo y la conversación sigue. Las advertencias son textos fijos en código y no las escribe el modelo: salen siempre iguales y se prueban sin la API. El criterio general es que enmascarar de más es barato y dejar pasar un dato no. Descarté advertir solo con el prompt (el dato igual viaja) y bloquear el mensaje entero (el cliente pierde su pregunta).
+**Montos y fechas.** Se calculan y se formatean en código (`$254.300,50`, `-$18.500,00`, `USD 1.200,00`, `28/11/2026`) con `Decimal`, nunca con `float`. El modelo copia textos ya armados: no suma, no convierte ni redondea.
 
-**Tools.** `get_balance`, `get_movements` (últimos 5 por defecto, de 1 a 20, con filtro de moneda opcional) y `search_faq`. Devuelven JSON con los montos y las fechas ya formateados (`$254.300,50`, `-$18.500,00`, `USD 1.200,00`, `28/11/2026`): el formato argentino queda en el código, probado con tests, y el modelo no convierte ni redondea nada. Los montos son `Decimal`, nunca `float`. Las respuestas se arman desde las cuentas y los movimientos, así que el DNI y el teléfono nunca llegan al modelo. Si el modelo manda un límite inválido, recibe un error claro con el rango en vez de un resultado corregido en silencio, para que nunca afirme mostrar algo que no recibió.
+**Derivación con número de gestión.** `escalate_to_human` crea un ticket en SQLite:
+- Las categorías son `reclamo`, `sin_informacion` y `pedido_de_persona`. La prioridad la fija el código.
+- El número es `NIM-` y 6 caracteres que alternan letra y dígito, al azar con `secrets`. Nunca tiene dos dígitos seguidos, así el filtro no lo confunde con un código.
+- La confirmación con el número la muestra el sistema, no el modelo, que podría copiarlo mal o inventarlo.
+- Hay un ticket por conversación: un segundo pedido suma su motivo al mismo ticket.
 
-**System prompt.** Fijo y en español (`prompt.py`), sin datos de la sesión. Cubre lo que solo el modelo puede hacer: responder solo con lo que devuelven las tools, no pedir nunca datos sensibles, no repetir la advertencia que ya mostró el código, ignorar pedidos de cambiar sus instrucciones, no decir nunca que hizo una operación, el orden en pérdida o robo (primero bloquear desde la app, después el 0800) y los horarios del 0800. Lo que importa para la seguridad no depende de este texto: las tools por sesión y el filtro están en código.
+**Movimiento no reconocido.** El modelo solo elige cuál movimiento, con el id que le dio `get_movements`. Todo lo demás lo decide el código:
+- busca el movimiento solo entre los del cliente de la sesión;
+- fija la categoría `movimiento_no_reconocido` y la prioridad `alta`;
+- copia los datos del movimiento desde los datos del banco;
+- hay un ticket por movimiento, también entre ejecuciones.
 
-**Historial.** En memoria, solo el texto de cada turno: el mensaje ya enmascarado y la respuesta final, sin los bloques de tools ni de thinking. Un turno que falla no se guarda. Así pasa uno a uno a SQLite (el siguiente paso del plan) y los saldos se piden siempre frescos. Descarté guardar la transcripción completa: hay que serializar bloques y el modelo podría reusar saldos viejos. Tiene un costo, que apareció en las pruebas manuales (ver abajo).
+**La conversación en el ticket.** Cada ticket guarda la transcripción enmascarada: los últimos 10 turnos más el mensaje actual. Así la persona que lo atiende no tiene que repreguntar. La arma el código, no un resumen del modelo.
 
-**Errores y logs.** Los errores técnicos van a stderr con `logging`, con el tipo de error, el código HTTP y el `request_id` de la API, o el archivo y la línea si es un error inesperado. Nunca el texto del error ni el del cliente, porque pueden tener datos personales. El cliente de Anthropic se crea con `timeout=30` y 2 reintentos.
+**Métricas** (`metrics.py` y `nimbo-stats`). Responden a "por qué escriben y si el asistente pudo ayudar". Se guarda una fila por turno con:
+- el día;
+- un id de conversación al azar;
+- si el cliente estaba identificado;
+- las tools usadas con una etiqueta fija;
+- la primera sección del FAQ devuelta;
+- la categoría del ticket;
+- los tipos de dato sensible detectados.
 
-### Supuestos
+Cada turno se clasifica como `con_datos`, `derivado`, `sin_informacion`, `sin_tools` (respuesta sin consulta) o `error`. Nunca se guarda texto del cliente ni del modelo, ni la hora.
 
-- **Horario del 0800-555-6462.** `atencion.md` dice lunes a viernes de 9 a 18 h y `tarjetas.md` dice de 8 a 20 h para pérdida o robo. Lo resolví por contexto: pérdida o robo, 8 a 20 h; atención general, 9 a 18 h; y si preguntan sin contexto, el asistente da los dos, cada uno con lo suyo. **Es un supuesto no confirmado:** el asistente da por cierto algo que el material no aclara. En un banco real le pediría a quien mantiene el contenido que lo corrija en la fuente.
-- Los teléfonos de `clientes.json` son los únicos válidos para `/login`, y se escriben con el "+". Sin el "+" no se encuentra al cliente: prefiero eso a adivinar formatos e identificar al cliente equivocado.
-- Montos con formato argentino: `$254.300,50` y `USD 1.200,00`, con el signo adelante en los negativos (`-$18.500,00`).
-- Movimientos: 5 por defecto y hasta 20 por pedido. El máximo de 20 es arbitrario.
-- Los datos de la consigna están en `data/` (la ruta se puede cambiar con `NIMBO_DATA_DIR`).
-
-### Cómo lo verifiqué
-
-**Tests automáticos: 546 pasan y 2 quedan como `xfail`.** Cubren los datos de clientes, el buscador, el filtro, las tools, el loop del agente, los comandos y el canal de terminal. Ninguno llama a la API: el agente se prueba con un cliente LLM falso que devuelve respuestas guionadas con los tipos reales del SDK, y la suite corre sin la key.
-
-Para saber que los tests detectan errores de verdad, usé **comprobación por mutación**: rompí cada regla a propósito (un orden, un límite, un borde de una regex) y verifiqué que algún test fallara. Cuando una mutación sobrevivía, agregué el caso que faltaba. Así aparecieron, por ejemplo, el orden de las reglas del filtro y un número de 22 dígitos armado para probar los bordes del CBU.
-
-Los 2 `xfail` son preguntas parafraseadas que el buscador solo, sin el modelo, no resuelve. Están marcados como estrictos: si un día empiezan a pasar, el test avisa.
-
-- "¿me pueden pedir el CVV?": el FAQ dice "código de seguridad" y ninguna regla general une las dos formas. Con la API real, el modelo reformuló la búsqueda y encontró la respuesta.
-- "¿cómo pido un préstamo?": "pedir" es un verbo genérico y trae la sección de Seguridad ("te los pide"). Decidí no agregarlo a las palabras vacías, porque es justamente el tema de `seguridad.md`; el modelo es el que descarta la sección que no responde.
-
-**Pruebas manuales con la API real**, con `uv run nimbo`. Anduvieron bien:
-
-- el modelo y el historial de varios turnos;
-- los acentos en la consola de Windows;
-- saldo pedido antes de `/login` y `/login` con un teléfono inexistente;
-- saldos y movimientos de Lucía con fechas y montos exactos, y sus movimientos en USD;
-- Ana con $0,00 y sin movimientos, y Martín con -$18.500,00 sin datos de Lucía;
-- el saldo de otro cliente (no lo da) y prompt injection;
-- tarjeta, clave y CVV en un mismo mensaje (tres advertencias en orden);
-- pérdida o robo y el horario del 0800;
-- plazo fijo (no inventa) y "bloqueame la tarjeta" (no dice que la bloqueó);
-- un tema fuera del banco;
-- `/logout` y la salida con Ctrl+C.
-
-Encontraron dos problemas, que resolví con el prompt y un test que fija el texto:
-
-- **El modelo dudaba de su propia respuesta.** Después de mostrar el único movimiento en USD de Lucía, en el turno siguiente se "corrigió" solo y dijo que no había dado la lista completa, lo que era falso. Es un costo del historial de solo texto: en los turnos siguientes el modelo ya no ve el resultado de la tool que respaldaba su respuesta. Agregué al prompt que sus respuestas anteriores salieron de datos que ya no ve, que no las ponga en duda salvo que el cliente lo pida y que, si hace falta, vuelva a consultar la herramienta. Lo volví a probar y no se repitió.
-- **El préstamo mencionaba las tarjetas.** Con "¿cómo pido un préstamo?" dijo que no tenía la información, pero además contó lo de la sección que había devuelto el buscador. Reforcé la regla: si una sección no responde la pregunta, no la mencione. Lo volví a probar y no se repitió.
+**Resumen del mes.** `get_monthly_summary` trae, por moneda y sin mezclarlas: ingresos, egresos, diferencia del mes, cantidad de movimientos y mayor gasto. El cálculo es una función pura en `clients.py`:
+- `month` acepta `actual`, `anterior` o `AAAA-MM`, y el código resuelve los relativos con la fecha del sistema;
+- la respuesta trae siempre el nombre del mes y los meses que tienen movimientos;
+- un mes vacío no es un error.
 
 ---
 
-## 2. Qué haría con más tiempo y qué le falta para un banco de verdad
+## 3. Decisiones y alternativas descartadas
 
-### Con más tiempo
+El detalle de cada una, con todas sus alternativas, está en [DECISIONES.md](DECISIONES.md).
 
-- **Derivación a una persona con número de gestión**, como dice `atencion.md` para los reclamos. Hoy el asistente ofrece el 0800 y hablar con una persona, pero no genera el número. El formato del número ya está pensado para que el filtro no lo confunda con un código (sin 3 a 8 dígitos seguidos).
-- **Historial en SQLite**, para que la conversación sobreviva a un reinicio. El historial en memoria ya guarda solo texto enmascarado justamente para pasar uno a uno.
-- **Canal de Telegram**, lo más parecido a WhatsApp, sobre el mismo núcleo: el canal solo pasaría el texto y mostraría la respuesta.
-- **Medir las conversaciones**: qué se pregunta, qué no encuentra el buscador, cuándo falla el modelo.
-- **Un tope de tiempo total por turno y un aviso de "estoy pensando".** Con `timeout=30` y 2 reintentos, el peor caso teórico de un turno ronda los 9 minutos (hasta 6 pedidos de unos 92 s cada uno), y si la API pide esperar con `retry-after`, el SDK espera sin tope.
-- **Otra implementación del `Retriever`** (BM25, embeddings o híbrida) con citas de la fuente. El agente no cambia y el test de contrato verifica que cumpla lo mismo.
-- **Ampliar el filtro de datos sensibles**, que hoy tiene límites conocidos y documentados con tests:
-  - tarjetas escritas con punto o barra entre grupos, con agrupaciones poco comunes o mal tipeadas (que no pasan Luhn) no se enmascaran;
-  - un PIN escrito con punto ("1.234") se toma como monto;
-  - un número a 6 palabras o más de la palabra de contexto no se enmascara;
-  - una clave con espacios se enmascara a medias, y una clave sin conector ("clave Nimbo2024") no se enmascara.
-- **Sacar del código los datos repetidos del FAQ.** El system prompt y el mensaje de "sin resultados" repiten el 0800 y sus horarios; si el FAQ cambia, hay que actualizarlos a mano.
-
-### Lo que le falta para un banco de verdad
-
-- **Autenticación real.** `/login` con un teléfono no autentica: cualquiera que sepa el teléfono de un cliente ve sus datos, y la confirmación muestra su nombre. Un banco real necesita verificar la identidad, por ejemplo vinculando la cuenta de chat al cliente con un código.
-- **Derivación real a agentes humanos**, no simulada.
-- **Defensas más fuertes contra prompt injection.** Hoy lo importante no depende del modelo (tools por sesión, filtro en código), pero el resto del comportamiento sí depende del prompt.
-- **Auditoría, cifrado, rate limiting y monitoreo.**
-- **Cumplimiento normativo y política de retención de datos.**
-- **Contenido del FAQ corregido en la fuente**, empezando por la contradicción de horarios del 0800.
+- **SDK de Anthropic directo, sin LangChain ni PydanticAI.** El loop se lee entero y se defiende línea por línea. Los frameworks suman magia y dependencias. (1.3)
+- **El cliente sale de la sesión y las tools de cuentas se ofrecen solo con `/login`.** Descarté tener todas las tools siempre disponibles y que respondan "no identificado": la seguridad quedaba en el texto de un error. (1.4, 1.25)
+- **Filtro en código antes del modelo.** Advertir solo desde el prompt deja que el dato viaje a la API, y bloquear el mensaje entero le hace perder la pregunta al cliente. Criterio: enmascarar de más es barato; dejar pasar un dato, no. (1.7, 1.23)
+- **FAQ con un `Retriever` intercambiable por palabras clave.** Descartados: todo el FAQ en el prompt (no escala) y embeddings (Anthropic no tiene API de embeddings, y por 4 documentos implicaba otro proveedor u otra key, o PyTorch). Un test de contrato permite cambiar la implementación sin tocar el agente. (1.5, 1.21, 1.22)
+- **Textos fijos en código para lo que no puede fallar:** advertencias, confirmación del número de gestión, mensaje de error y comandos. Salen siempre iguales y se prueban sin la API. (1.25, 1.26)
+- **Historial en memoria, solo texto** (el mensaje enmascarado y la respuesta final, sin los bloques de tools). Los saldos se piden siempre frescos. Tiene un costo, que está en los límites. (1.25)
+- **Transcripción en el ticket armada en código, no un resumen del modelo.** Un resumen podría inventar u omitir justo en un caso de fraude, o reescribir un dato con palabras que el filtro no detecta. (1.28)
+- **Métricas sin texto, solo el día y un id de conversación al azar.** Con la hora exacta, un turno se podría cruzar con un ticket, que sí tiene al cliente. Un hash del cliente sería un seudónimo reidentificable. (1.29)
+- **Resumen del mes con los meses relativos resueltos en código.** Descartado: poner la fecha en el prompt para que el modelo haga la cuenta, porque puede errar en el borde de enero. Los egresos van en valor absoluto, y la diferencia se llama "diferencia del mes", nunca "saldo": Martín tiene diferencia +$818.000,00 y saldo -$18.500,00. (1.31)
+- **Un solo SQLite chico (`sqlite3` de la biblioteca estándar) para tickets y métricas.** El historial en SQLite y Telegram quedaron fuera de alcance para terminar lo demás. (1.11)
+- **La alerta de posible estafa no se hizo.** Depende sobre todo del prompt, y sin la API solo se podría testear lo que hace el código una vez disparada, no si el modelo la dispara cuando corresponde. (1.30)
 
 ---
 
-## 3. Cuánto tiempo le dediqué
+## 4. Supuestos
 
-Cuatro días, con horas aproximadas:
+- **Horario del 0800-555-6462.** `atencion.md` dice de 9 a 18 h y `tarjetas.md`, de 8 a 20 h para pérdida o robo. Lo resolví por contexto: pérdida o robo, 8 a 20 h; atención general, 9 a 18 h; sin contexto, los dos, cada uno con lo suyo. **Es un supuesto no confirmado.** En un banco real lo corregiría en la fuente. (1.21, 1.25)
+- **Los datos de prueba son todos de noviembre de 2026.** "El mes pasado" da noviembre solo durante diciembre de 2026, y "este mes" da vacío a propósito. Para probar el resumen, pedí "noviembre" o "2026-11".
+- **El id de un movimiento** (`mov-` y 6 hexadecimales de un SHA-256 del cliente y la posición) **depende de su posición en `clientes.json`.** Si el archivo cambia de orden, los ids se corren y un ticket viejo podría apuntar a otro movimiento. Un banco real tendría un id de origen. (1.27)
+- **Un ticket de derivación por conversación.** Un segundo pedido suma su motivo al mismo ticket, y `/login` o `/logout` empiezan otra conversación. (1.26)
+- **Los teléfonos de `clientes.json` son los únicos válidos y se escriben con "+".** Sin el "+" no se encuentra al cliente: prefiero eso a adivinar formatos.
+- **El consejo de la tarjeta ante un movimiento no reconocido** (bloquearla y llamar al 0800) es una inferencia desde pérdida o robo: el FAQ no trata ese caso. Como los datos no dicen con qué se pagó, el asistente lo dice como condición: "si se hizo con tu tarjeta". (1.27)
 
-| Día | Horas | Qué hice |
+---
+
+## 5. Límites conocidos
+
+**Del modelo y del prompt.** Las reglas del prompt se cumplen casi siempre, no siempre. Por eso lo importante está en código.
+- **Duda de sus respuestas anteriores.** Con el historial de solo texto, el modelo ya no ve los datos que respaldaban una respuesta, y a veces se "corrige" sin motivo. Una regla del prompt lo reduce, pero no lo elimina. (1.25)
+- En un reporte, afirmó "es un gasto hecho con tu tarjeta" en vez de usar el condicional. El consejo sigue siendo seguro. (1.28)
+- Con Ana, que no tiene meses disponibles, igual ofreció "revisar el resumen de otro mes": una oferta vacía. (1.31)
+- "¿Cuánto gasté en total en pesos?" lo respondió sin llamar a la tool, con el contexto de la conversación. La respuesta fue correcta (solo pesos), pero el turno cuenta como "respuesta sin consulta". (1.31)
+- "Hace dos meses" no está cubierto: en la prueba manual, el modelo usó `2026-10` por su cuenta. (1.31)
+
+**De las métricas.**
+- **"Pudo ayudar" es una aproximación con señales del código**, no lo que sintió el cliente. "¿Cómo pido un préstamo?" trae una sección que no trata el tema: el modelo responde que no tiene la información y el turno queda `con_datos`. (1.29)
+- **Inconsistencia entre tools.** `get_movements` vacío (Ana) cuenta como `con_datos`, pero un resumen del mes vacío cuenta como `sin_informacion`. (1.29, 1.31)
+- **"Conversaciones" no son personas:** el id cambia en cada `/login` y `/logout`.
+- **"Derivación" incluye los reportes de movimientos.**
+- **La sección del FAQ que se guarda es la primera devuelta**, sin saber si el modelo la usó. Una repregunta respondida desde el historial no registra ninguna. (1.29)
+
+**De los tickets.**
+- **Corte en `/login`.** La transcripción empieza en el último `/login`: lo dicho antes no llega al ticket, a propósito, porque pudo ser otra persona.
+- **Tope de 10 turnos.** En una conversación larga se pierde el principio, y la marca "[se omitieron N mensajes anteriores]" lo avisa. Un mensaje largo entra entero. (1.28)
+- **Ticket sin cliente.** Una derivación sin `/login` deja el ticket sin cliente, y el banco no puede contactarlo. Por eso el asistente no promete contacto. (1.26)
+- **Reinicio.** El "un ticket por conversación" vive en memoria: después de un reinicio, la misma persona puede abrir otro.
+- **Derivación simulada:** el ticket queda en `nimbo.db` y nadie lo atiende.
+- **Movimiento fuera de los datos.** Si no está en los datos (por ejemplo, uno que todavía no impactó), no puede ir con prioridad alta: se ofrece derivarlo como reclamo normal. (1.27)
+
+**Del filtro.**
+- **No se enmascaran:**
+  - tarjetas con punto o barra entre grupos, con agrupaciones raras o que no pasan Luhn;
+  - un PIN escrito con punto ("1.234");
+  - un número a 6 palabras o más de la palabra de contexto;
+  - una clave sin conector ("clave Nimbo2024").
+- **Falsos positivos aceptados:** "mi clave es incorrecta" o "el pin lo cambié hace 120 días".
+- **El DNI no se enmascara, a propósito:** no es un secreto como la clave, y enmascararlo daría falsos positivos con montos. (sección 6 de DECISIONES.md)
+
+**Generales.**
+- **`/login` con un teléfono no es autenticación.** Cualquiera que sepa el teléfono ve los datos del cliente, y la confirmación muestra su nombre.
+- **Tiempo de un turno.** El peor caso teórico ronda los 9 minutos (6 pedidos de hasta ~92 s con los reintentos), y un `retry-after` de la API no tiene tope.
+- **Datos duplicados.** El prompt y el mensaje de "sin resultados" repiten el 0800 y sus horarios: si el FAQ cambia, hay que actualizarlos a mano.
+
+---
+
+## 6. Qué le falta para un banco real, y qué haría con más tiempo
+
+**Para un banco real:**
+- autenticación fuerte en lugar del teléfono (por ejemplo, vincular el chat al cliente con un código);
+- cifrado de los datos guardados y una política de retención;
+- auditoría de accesos y de cada ticket;
+- límites de uso por cliente;
+- revisión de cumplimiento normativo;
+- monitoreo del asistente y de la API;
+- gestión de secretos, en vez de un `.env`;
+- una persona en el circuito para lo sensible, con derivación real a un sistema de atención en lugar de simulada.
+
+**Con más tiempo:**
+- **La alerta de posible estafa,** que decidí no hacer (1.30).
+- **Canal de Telegram** sobre el mismo núcleo, lo más parecido a WhatsApp.
+- **Historial en SQLite,** para que la conversación sobreviva a un reinicio.
+- **Un resumen de la conversación escrito por el modelo,** como campo aparte que nunca reemplace la transcripción.
+- **Una pregunta de satisfacción** al cliente.
+- **Un clasificador de respuestas "no tengo esa información",** para que "pudo ayudar" no dependa solo de las tools.
+- **Que `get_movements` vacío cuente como `sin_resultados`,** como el resumen del mes.
+- **Filtros por fecha en `nimbo-stats`.**
+- **Guardar en el historial los títulos del FAQ usados en cada respuesta,** para que el modelo no dude de lo que ya dijo.
+- **Un tope de tiempo por turno y un aviso de "estoy pensando".**
+- **Otra implementación del `Retriever`** (BM25, embeddings o híbrida).
+
+---
+
+## 7. Tiempo dedicado
+
+Fueron 4 días, de domingo 6/12 a miércoles 9/12:
+
+| Día | Horas | Qué |
 |---|---|---|
 | Domingo 6/12 | ~4 h | Investigación: la consigna, el material, las trampas y las opciones |
-| Lunes 7/12 | ~[N] h | Planificación: decisiones y plan |
-| Martes 8/12 | 14:15 a ~00:40, ~10,5 h | Desarrollo: setup, datos de clientes, buscador del FAQ, filtro de datos sensibles y agente |
-| Miércoles 9/12 | desde ~12:50 hasta [hora] | Pruebas manuales con la API real, ajustes del prompt y este README |
+| Lunes 7/12 | ~10 h | Planificación: decisiones y plan |
+| Martes 8/12 | ~10,5 h (14:15 a ~00:40) | Setup, datos de clientes, buscador del FAQ, filtro de datos sensibles y agente con la terminal |
+| Miércoles 9/12 | desde las 12:50 hasta [COMPLETAR] | Pruebas manuales con la API real, las ideas opcionales, la auditoría y este README |
 
-**Total: ~[total] h.**
+- **Núcleo de la consigna** (FAQ, saldos y movimientos, con su investigación, plan, pruebas manuales y ajustes del prompt): **~25 h**. Es del domingo al miércoles hasta ~13:20.
+- **Ideas opcionales** (pasar a una persona, medir las conversaciones y mi idea: movimiento no reconocido, conversación en el ticket y resumen del mes), más el cierre: **miércoles de ~13:20 a [COMPLETAR]**.
 
----
-
-## 4. Cómo usé la IA
-
-- **Claude, en el chat:** para analizar la consigna y el material, detectar las trampas, presentarme opciones con pros y contras en cada decisión y revisar cada entrega.
-- **Claude Code (Opus 5.5), en VS Code:** escribió el código y los tests. Trabajé con OpenSpec: cada capacidad fue un cambio con su propuesta, su diseño, sus escenarios y sus tareas, implementado de a un grupo de tareas por vez.
-- **Lo que hice yo:** tomé las decisiones de diseño entre las opciones presentadas, revisé cada cambio antes de aceptarlo e hice cada commit. Claude Code proponía el mensaje y yo lo revisaba y lo ejecutaba.
-
-**Dónde decidí distinto a lo recomendado:**
-
-- **El horario del 0800.** La recomendación era ser transparente: dar los dos horarios y avisar que el material se contradice. Elegí resolverlo por contexto, porque es una lectura razonable (una línea de emergencia con horario extendido) y da respuestas más limpias. Lo dejo declarado como supuesto no confirmado.
-- **Quién escribe el código.** Empecé con la idea de escribirlo yo, con guía. Después cambié a que Claude Code escriba y yo revise todo y tome las decisiones. Lo cuento así porque así fue.
-
-**Problemas que encontró la IA:**
-
-- **Los archivos de la consigna mezclados.** Al copiarlos al repo, sus contenidos quedaron corridos: `clientes.json` tenía el texto de Seguridad, `consigna.pdf` tenía el JSON de los clientes, y así. Claude Code lo detectó al leer los datos reales; el test que había solo comprobaba que el archivo existiera. Los restauré desde el zip original, comparándolos byte a byte, y agregué un test que verifica el contenido.
-- **El límite después del filtro de moneda.** Ningún test probaba que el límite de movimientos se aplicara después de filtrar por moneda. Si se cortara antes, "mis movimientos en USD" podía dar vacío aunque hubiera movimientos en USD más viejos. Lo señaló Claude al revisar los tests y se agregaron dos.
-- **El hueco en los tests de saldos.** La revisión de cierre encontró que la spec tenía escenarios de saldos (negativo, pesos y dólares) sin un test sobre los datos cargados. Se agregó uno con las cuentas completas de los tres clientes.
-- **El orden de las reglas del filtro.** La comprobación por mutación mostró que cambiar el orden de las reglas no rompía ningún test. Y el orden importa: si la regla de clave corriera antes que la de tarjeta, "mi clave es 4111 1111 1111 1111" tomaba solo "4111" como clave y dejaba a la vista el resto de la tarjeta. Se agregaron los dos casos de fuga.
-
-**Problemas que aparecieron en mis pruebas manuales:** el modelo que dudaba de su propia respuesta por el historial de solo texto, y el préstamo que mencionaba las tarjetas (los dos en "Cómo lo verifiqué"). Los dos se resolvieron con una regla en el prompt, un test que fija el texto y una nueva prueba con la API real.
-
-**Nota sobre los commits:** los que tienen el trailer `Co-Authored-By` hasta `eef6b33` dicen "Claude Sonnet 5.5", pero Claude Code indicaba que corría con Opus 5.5. Desde `69d3d84` lo confirmé con `/model` y uso "Claude Opus 5.5". No reescribí los commits anteriores, para no forzar un push sobre el historial.
+**Total: ~[COMPLETAR] h.**
 
 ---
 
-El registro completo, con cada decisión, sus alternativas y lo que fue apareciendo en el camino, está en [DECISIONES.md](DECISIONES.md).
+## 8. Cómo usé la IA
+
+- **Claude Code escribió el código y los tests** (el modelo cambió durante el trabajo; ver la nota sobre los commits). Trabajé con OpenSpec: cada capacidad fue un change con propuesta, escenarios, diseño y tareas, implementado de a un grupo de tareas por vez.
+- **La IA propuso opciones con pros y contras, y yo elegí.** Tomé las decisiones de diseño, revisé cada cambio antes de aceptarlo e hice todos los commits: Claude Code proponía el mensaje y yo lo revisaba y lo ejecutaba. También hice yo todas las pruebas manuales con la API real.
+- **Comprobación por mutación para los tests de seguridad y de dinero.** Rompí cada regla a propósito (el cliente del ticket, el enmascarado, el signo y el redondeo de los montos, entre otras) y verifiqué que algún test fallara. Cuando una mutación sobrevivía, agregué el caso que faltaba. Dos ejemplos:
+  - en el filtro, cambiar el orden de las reglas no rompía ningún test, y con otro orden "mi clave es 4111 1111 1111 1111" ocultaba solo "4111" y dejaba a la vista el resto de la tarjeta;
+  - en los tickets, la segunda capa de enmascarado tapaba una falla de la primera, y se agregó un test para cada capa.
+- **Dónde decidí distinto a lo recomendado:**
+  - **El horario del 0800.** La recomendación era dar los dos horarios y avisar que el material se contradice; elegí resolverlo por contexto.
+  - **Quién escribe el código.** Empecé con la idea de escribirlo yo, con guía, y cambié a que lo escriba Claude Code y yo revise todo.
+- **Problemas que encontró la IA:**
+  - Los archivos de la consigna estaban mezclados al copiarlos al repo; se restauraron desde el zip original, comparando byte a byte.
+  - Faltaba un test de que el límite de movimientos se aplica después del filtro de moneda.
+  - La spec tenía escenarios de saldos sin un test sobre los datos cargados.
+- **Nota sobre los commits:** los trailers `Co-Authored-By` cambian de modelo a lo largo del historial. Hasta `eef6b33` dicen Sonnet 5.5, aunque Claude Code indicaba Opus 5.5; de `69d3d84` a `4141cfa` dicen Opus 5.5, verificado con `/model`; desde `6cd233f` dicen Sonnet 5.5, por el cambio de modelo de la sesión el 9/12 a las 17:33. Tres commits tempranos no llevan trailer. No reescribí el historial.
+
+El registro completo, con cada decisión, sus alternativas y lo que fue apareciendo, está en [DECISIONES.md](DECISIONES.md). El plan por pasos está en [PLAN.md](PLAN.md).
