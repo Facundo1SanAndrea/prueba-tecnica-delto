@@ -24,7 +24,7 @@
   - Límite (b): los movimientos de Ana, que no tiene ninguno, cuentan como `con_datos`: `get_movements` devuelve `ok` con la lista vacía.
   - Los dos límites van a `DECISIONES.md` 1.29 y al README; no se corrigen.
 - [x] 3.3 Cierre: `uv run ruff format --check .`, `uv run ruff check .`, `uv run pytest` sin credenciales y `openspec validate add-conversation-metrics --strict` en verde; `DECISIONES.md` (solo agregando: decisiones del explore, límites de "pudo ayudar" y de la sección del FAQ); `PLAN.md` (feature 4); `CLAUDE.md` (estado actual)
-- [ ] 3.4 Revisión del usuario y commit
+- [x] 3.4 Revisión del usuario y commit (`84bf9b3`)
 
 ## Workflow follow-up
 
