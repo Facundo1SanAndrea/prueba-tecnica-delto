@@ -3,7 +3,7 @@
 > Documento vivo. Cada decisión lleva: qué se eligió, por qué, qué alternativas se evaluaron. Al final se convierte en la sección "cómo funciona y por qué" del README.
 > Los "por qué" resumen las razones discutidas al evaluar las opciones. **Revisalos y ajustalos con tus palabras**: en la charla tenés que poder defenderlos como propios.
 
-Última actualización: martes 8/12/2026, ~21:15
+Última actualización: martes 8/12/2026, ~21:25
 
 ---
 
@@ -200,6 +200,16 @@ Cada regla se rompió a propósito para ver si algún test fallaba. Estas mutaci
 - **Los dos órdenes de reglas que sobrevivían:** clave > tarjeta > código y clave > código > tarjeta. Ningún caso tenía una tarjeta donde otra regla pudiera tomarla primero. Se agregaron los dos casos de fuga descritos en 1.23 (tarjeta después de "clave es" y tarjeta dentro de la ventana de "sms").
 - **También en la regla de códigos:** el corte por `. ? !` sobrevivía porque los casos tenían la puntuación pegada a la palabra de contexto, donde ya corta el separador; y que el punto entre dígitos no corte la ventana sobrevivía porque en ningún caso había un número después de un monto. Se resolvieron con "el token llegó tarde. Pagué 1500 pesos", "el pin no anda? Pagué 1500 pesos" y "el sms de las 10.30 decía 4829".
 
+### 1.25 Decisiones previas al Paso 5 (agente y canal terminal)
+Tomadas antes del explore de `add-assistant-agent`; el explore no las reabre.
+- **El LLM recibe los montos ya formateados con `format_amount` (`$254.300,50`, `-$18.500,00`, `USD 1.200,00`), nunca un `Decimal` ni un número para calcular.** Por qué: el formato argentino queda en un solo lugar (el código, probado con tests) y el modelo no tiene que convertir, redondear ni elegir el símbolo; además `Decimal` no se serializa a JSON (ver 1.18). Cierra el pendiente (b): `format_amount` solo recibe montos que vienen de los datos. Alternativa descartada: montos crudos para que el LLM los formatee (puede equivocar el separador, el redondeo o el signo, y el formato tendría que explicarse en el prompt). Costo asumido: si el cliente pide una cuenta ("¿cuánto gasté en total?"), el modelo tendría que sumar texto; no es un requisito de la consigna.
+- **Antes de `/login` el LLM solo tiene `search_faq`; las tools de cuentas (saldos y movimientos) se agregan recién con un cliente identificado.** El `client_id` sale siempre de la sesión y nunca es un parámetro de una tool. El prompt le indica al cliente usar `/login +54911…`, con el "+", porque sin el "+" el teléfono no coincide (ver 1.18). Por qué: lo que el modelo no tiene no lo puede llamar; la protección no depende de que el modelo interprete bien un mensaje de error. Alternativa descartada: todas las tools siempre disponibles, que respondan "cliente no identificado" (lista de tools fija y más simple, pero el modelo puede intentar llamarlas y la seguridad queda en el texto del error).
+- **Horario del 0800 preguntado sin contexto: se dan los dos, cada uno con su contexto** (atención general de 9 a 18 h; pérdida o robo de tarjeta de 8 a 20 h). Completa la 1.21. Por qué: el cliente recibe la respuesta en un solo mensaje y, si era por un robo, no pierde un turno. Alternativa descartada: preguntar primero para qué es (respuesta más limpia, pero un turno más, justo cuando puede ser urgente).
+- **La advertencia de datos sensibles es un texto fijo en código, uno por tipo (tarjeta, código, clave), y se muestra antes de la respuesta del LLM.** El LLM recibe solo el texto enmascarado; `/login` se procesa antes del filtro (ver 1.23). Por qué: la advertencia sale siempre, igual y con lo que dice `seguridad.md`, sin depender del modelo, y se prueba sin la API. Alternativa descartada: que la escriba el LLM a partir de las máscaras (puede omitirla, suavizarla o cambiarla, y no se prueba sin llamar a la API).
+- **Como máximo 5 rondas de tool calling por mensaje. Si la API falla o se supera el límite, se muestra un mensaje fijo y amable, sin el error.** Por qué: corta un modelo que llama tools en círculo, acota el costo de cada mensaje y el cliente nunca ve un error técnico. Alternativa descartada: sin límite de rondas (un bucle del modelo consume tokens sin fin y el cliente queda esperando).
+- **Comandos `/login` y `/logout`.** Por qué: `/logout` cierra la sesión de forma explícita, y en la terminal permite probar los tres clientes sin reiniciar. Alternativa descartada: solo `/login` (para cambiar de cliente habría que pisar la sesión con otro `/login`, y no hay forma de volver a "no identificado").
+- **Tests del agente sin la API: un cliente LLM falso con respuestas guionadas, más el `FakeRetriever` de `tests/fakes.py`.** Por qué: prueban el loop, el límite de rondas, qué tools ve el modelo según la sesión, la advertencia y el mensaje de error de forma rápida, gratis y repetible. Alternativa descartada: solo pruebas manuales (cuestan tokens, no son repetibles y no detectan una regresión). Las pruebas manuales con la API real siguen, para lo que depende del modelo (tono, no inventar, prompt injection).
+
 ---
 
 ## 2. Supuestos tomados
@@ -251,6 +261,7 @@ Cada regla se rompió a propósito para ver si algún test fallaba. Estas mutaci
 ## 7. Pendientes
 - Cargar la hora de inicio en `PLAN.md` y las franjas de tiempo en este documento.
 - ~~Definir la resolución de la contradicción de horarios.~~ **Resuelto en parte:** por contexto (ver 1.21). Falta el caso del horario preguntado sin contexto (`add-assistant-agent`).
+  - **Resuelto:** sin contexto se dan los dos horarios, cada uno con su contexto (ver 1.25).
 - ~~Límite de movimientos fuera de rango: corregir en silencio o error claro (Paso 2).~~ **Resuelto:** error claro (`ValueError`), para que el asistente no afirme mostrar más movimientos de los que recibió (ver 1.18).
 - ~~Commitear la corrección de los archivos de la consigna junto con `tests/test_data_files.py`, y subirla.~~ **Resuelto:** commiteado y subido en `566c54d`, junto con los artefactos del change.
 - ~~Revisar los artefactos del change `add-client-accounts` (propuesta, specs, diseño y tareas) antes del commit.~~ **Resuelto:** revisados y aprobados por el autor antes del commit `566c54d`.
