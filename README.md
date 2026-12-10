@@ -230,6 +230,12 @@ El detalle de cada una, con todas sus alternativas, está en [DECISIONES.md](DEC
 - **Un tope de tiempo por turno y un aviso de "estoy pensando".**
 - **Otra implementación del `Retriever`** (BM25, embeddings o híbrida).
 
+### Qué haría distinto
+
+1. **Evaluaría el comportamiento del modelo con un set fijo de conversaciones contra el modelo real**, en vez de apoyarme en pruebas manuales. Compararía Haiku con esfuerzo `low` contra `medium` y contra otro modelo: lo elegí por velocidad y costo, y no lo comparé. Los 813 tests cubren la lógica del código con un `FakeLLM`, no el comportamiento del modelo.
+2. **Diseñaría la medición de conversaciones desde el comienzo, no al final**, para definir mejor categorías como "pudo ayudar", que hoy es una aproximación (1.29).
+3. **Reemplazaría el buscador del FAQ por palabras clave por uno semántico con embeddings.** Dejé el `Retriever` como interfaz para poder cambiarlo. Dos casos conocidos quedan marcados como `xfail` estrictos.
+
 ---
 
 ## 7. Tiempo dedicado
