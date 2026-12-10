@@ -380,20 +380,24 @@ Sexta y última feature del cambio de alcance (1.11; la quinta salió, ver 1.30)
 
 ## 4. Uso de la IA (para contar en el README)
 - Claude (chat) se usó para analizar la consigna, detectar las trampas del material y comparar opciones con pros y contras en cada decisión.
-- Las decisiones las tomó el autor entre las opciones presentadas. En algunos casos se siguió la recomendación; en otros no [completar con tus ejemplos reales].
+- Las decisiones las tomó el autor entre las opciones presentadas. En algunos casos se siguió la recomendación; en otros no (los ejemplos están en la sección 8 del README).
 - Claude Code (en VS Code) escribe el código; el autor revisa cada cambio. Se usa OpenSpec para planificar cada capacidad.
 - **Los commits los hace el autor, no Claude Code:** Claude Code propone los `git add` y los mensajes, el autor los revisa y los ejecuta. Los commits del código llevan `Co-Authored-By` con el modelo que realmente se usó.
 - **Commits separados por tema:** primero documentación y configuración de OpenSpec, después cada paso.
 - **Modelo en el trailer de los commits:** los commits con trailer hasta `eef6b33` (grupo 4 de `add-faq-search`) dicen "Claude Sonnet 5.5", pero Claude Code indicaba que corría con Opus 5.5. Desde el grupo 5 (`69d3d84`) se confirmó con `/model` y se usa "Claude Opus 5.5". Los commits anteriores no se reescribieron, para no forzar un push sobre el historial.
+- **Versión final de la nota de los trailers: la del README (sección 8).** Tiene tres tramos: hasta `eef6b33` dicen Sonnet 5.5, aunque Claude Code indicaba Opus 5.5; de `69d3d84` a `4141cfa` dicen Opus 5.5, verificado con `/model`; desde `6cd233f` dicen Sonnet 5.5, por el cambio de modelo de la sesión el 9/12 a las 17:33. Tres commits tempranos no llevan trailer.
 
 ## 5. Tiempo dedicado
 - Domingo 6/12: ~4 h, investigación (consigna, material, trampas y opciones).
-- Lunes 7/12: ~[N] h, planificación (decisiones y plan).
+- Lunes 7/12: ~10 h, planificación (decisiones y plan).
 - Martes 8/12: 14:15 a ~19:20, Pasos 1 a 3 (setup, capa de datos y buscador del FAQ).
 - Martes 8/12: ~19:30 a ~21:15, Paso 4 (filtro de datos sensibles).
 - Martes 8/12, ~21:15 a ~00:40, Paso 5, grupos 1 a 6.
 - Miércoles 9/12, ~12:50 a ~13:20, pruebas manuales y ajustes del prompt.
-- [Completar franjas reales y sumar el total al final.]
+- Miércoles 9/12, ~13:20 a 21:15, ideas opcionales (derivación, movimiento no reconocido, conversación en el ticket, medición y resumen del mes) y cierre (auditoría y README).
+- Miércoles 9/12 en total: 12:50 a 21:15, ~8,4 h.
+- Núcleo de la consigna: ~25 h (hasta ~13:20 del miércoles). Ideas opcionales y cierre: ~8 h (de ~13:20 a 21:15).
+- **Total: ~33 h.**
 
 ## 6. Ideas para "qué le faltaría a un banco real" (a evaluar; todavía no decididas)
 - Autenticación real del cliente (no alcanza con el teléfono).
@@ -430,7 +434,7 @@ Sexta y última feature del cambio de alcance (1.11; la quinta salió, ver 1.30)
 - La derivación es simulada: el ticket queda en `nimbo.db` y nadie lo atiende. Con más tiempo: mandarlo al sistema de atención del banco.
 
 ## 7. Pendientes
-- ~~Cargar la hora de inicio en `PLAN.md`~~ (hecho: 8/12, 14:15). Falta completar las franjas de tiempo en la sección 5 y sumar el total.
+- ~~Cargar la hora de inicio en `PLAN.md`~~ (hecho: 8/12, 14:15). ~~Completar las franjas de tiempo en la sección 5 y sumar el total.~~ **Resuelto:** franjas completas, total ~33 h (ver sección 5).
 - ~~Definir la resolución de la contradicción de horarios.~~ **Resuelto en parte:** por contexto (ver 1.21). Falta el caso del horario preguntado sin contexto (`add-assistant-agent`).
   - **Resuelto:** sin contexto se dan los dos horarios, cada uno con su contexto (ver 1.25).
 - ~~Límite de movimientos fuera de rango: corregir en silencio o error claro (Paso 2).~~ **Resuelto:** error claro (`ValueError`), para que el asistente no afirme mostrar más movimientos de los que recibió (ver 1.18).

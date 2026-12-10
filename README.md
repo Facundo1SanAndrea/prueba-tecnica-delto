@@ -241,19 +241,19 @@ Fueron 4 días, de domingo 6/12 a miércoles 9/12:
 | Domingo 6/12 | ~4 h | Investigación: la consigna, el material, las trampas y las opciones |
 | Lunes 7/12 | ~10 h | Planificación: decisiones y plan |
 | Martes 8/12 | ~10,5 h (14:15 a ~00:40) | Setup, datos de clientes, buscador del FAQ, filtro de datos sensibles y agente con la terminal |
-| Miércoles 9/12 | desde las 12:50 hasta [COMPLETAR] | Pruebas manuales con la API real, las ideas opcionales, la auditoría y este README |
+| Miércoles 9/12 | ~8,4 h (12:50 a 21:15) | Pruebas manuales con la API real, las ideas opcionales, la auditoría y este README |
 
 - **Núcleo de la consigna** (FAQ, saldos y movimientos, con su investigación, plan, pruebas manuales y ajustes del prompt): **~25 h**. Es del domingo al miércoles hasta ~13:20.
-- **Ideas opcionales** (pasar a una persona, medir las conversaciones y mi idea: movimiento no reconocido, conversación en el ticket y resumen del mes), más el cierre: **miércoles de ~13:20 a [COMPLETAR]**.
+- **Ideas opcionales** (pasar a una persona, medir las conversaciones y mi idea: movimiento no reconocido, conversación en el ticket y resumen del mes), más el cierre: **~8 h**, el miércoles de ~13:20 a 21:15.
 
-**Total: ~[COMPLETAR] h.**
+**Total: ~33 h.**
 
 ---
 
 ## 8. Cómo usé la IA
 
 - **Claude Code escribió el código y los tests** (el modelo cambió durante el trabajo; ver la nota sobre los commits). Trabajé con OpenSpec: cada capacidad fue un change con propuesta, escenarios, diseño y tareas, implementado de a un grupo de tareas por vez.
-- **La IA propuso opciones con pros y contras, y yo elegí.** Tomé las decisiones de diseño, revisé cada cambio antes de aceptarlo e hice todos los commits: Claude Code proponía el mensaje y yo lo revisaba y lo ejecutaba. También hice yo todas las pruebas manuales con la API real.
+- **La IA propuso opciones con pros y contras, y yo elegí.** Tomé las decisiones de diseño, revisé cada cambio antes de aceptarlo e hice todos los commits: la IA proponía el mensaje (Claude Code, y el chat lo ajustaba); yo lo revisaba y lo ejecutaba. También hice yo todas las pruebas manuales con la API real.
 - **Comprobación por mutación para los tests de seguridad y de dinero.** Rompí cada regla a propósito (el cliente del ticket, el enmascarado, el signo y el redondeo de los montos, entre otras) y verifiqué que algún test fallara. Cuando una mutación sobrevivía, agregué el caso que faltaba. Dos ejemplos:
   - en el filtro, cambiar el orden de las reglas no rompía ningún test, y con otro orden "mi clave es 4111 1111 1111 1111" ocultaba solo "4111" y dejaba a la vista el resto de la tarjeta;
   - en los tickets, la segunda capa de enmascarado tapaba una falla de la primera, y se agregó un test para cada capa.
